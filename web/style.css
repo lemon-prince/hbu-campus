@@ -445,17 +445,54 @@ kbd {
     display: none !important;
   }
 }
+/* Landscape Orientation Hint (shown on portrait phones) */
+.landscape-hint {
+  display: none;
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: rgba(14, 20, 34, 0.90);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 212, 118, 0.6);
+  color: #ffe8b0;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+}
+.landscape-hint button {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: none;
+  background: #f6c465;
+  color: #1a1408;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 820px) and (orientation: portrait) {
+  .landscape-hint {
+    display: flex;
+  }
+}
+
 #touch-joystick {
   position: fixed;
-  left: 20px;
-  bottom: 84px;
-  width: 112px;
-  height: 112px;
+  left: 18px;
+  bottom: 86px;
+  width: 130px;
+  height: 130px;
   border-radius: 50%;
   background: rgba(14, 20, 34, 0.52);
   backdrop-filter: blur(8px);
-  border: 1.5px solid rgba(255, 255, 255, 0.26);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42);
   touch-action: none;
   z-index: 28;
 }
@@ -463,38 +500,38 @@ kbd {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 44px;
-  height: 44px;
-  margin-left: -22px;
-  margin-top: -22px;
+  width: 52px;
+  height: 52px;
+  margin-left: -26px;
+  margin-top: -26px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #ffe59e, #e8a842);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
 }
 #touch-actions {
   position: fixed;
-  right: 18px;
-  bottom: 84px;
+  right: 16px;
+  bottom: 86px;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: 10px;
   touch-action: none;
   z-index: 28;
 }
 .touch-emote-row,
 .touch-main-row {
   display: flex;
-  gap: 8px;
+  gap: 9px;
 }
 .touch-act-btn {
-  width: 46px;
-  height: 46px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(14, 20, 34, 0.68);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(14, 20, 34, 0.72);
   backdrop-filter: blur(8px);
   color: #fff5df;
-  font-size: 16px;
+  font-size: 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -503,24 +540,24 @@ kbd {
   padding: 0;
   cursor: pointer;
   user-select: none;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
 }
 .touch-act-btn span {
-  font-size: 10px;
+  font-size: 11px;
   margin-top: 1px;
   color: #dbe4f4;
 }
 .touch-act-btn:active {
   transform: scale(0.92);
   border-color: #ffd476;
-  background: rgba(246, 196, 101, 0.32);
+  background: rgba(246, 196, 101, 0.34);
 }
 .touch-act-primary {
-  width: 56px;
-  height: 56px;
-  font-size: 18px;
-  border-color: rgba(255, 212, 118, 0.55);
-  background: rgba(24, 32, 52, 0.78);
+  width: 66px;
+  height: 66px;
+  font-size: 22px;
+  border-color: rgba(255, 212, 118, 0.65);
+  background: rgba(24, 32, 52, 0.82);
 }
 
 
@@ -848,4 +885,62 @@ kbd {
 .msg-submit-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+
+/* Narrow Portrait Phone Clean Responsive Polish (zero overlap!) */
+@media (max-width: 600px) {
+  #hud-top-center {
+    display: none;
+  }
+  #hud-top-right {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 5px;
+  }
+  .pill-btn {
+    padding: 5px 9px;
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  #hud-top-left {
+    top: 52px;
+    left: 10px;
+    transform: scale(0.66);
+    transform-origin: top left;
+  }
+  #teleport-dock {
+    bottom: 10px;
+    padding: 5px 10px;
+    max-width: calc(100vw - 16px);
+  }
+  .dock-label {
+    display: none;
+  }
+  .teleport-list {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #touch-joystick {
+    bottom: 64px;
+    left: 14px;
+    width: 122px;
+    height: 122px;
+  }
+  #touch-actions {
+    bottom: 64px;
+    right: 12px;
+  }
+  .touch-emote-row {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 8px;
+  }
 }

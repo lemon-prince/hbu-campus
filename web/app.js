@@ -13,13 +13,18 @@ const loadingOverlay = document.getElementById('loading-overlay');
 const progressFill = document.getElementById('progress-fill');
 const loadingStatus = document.getElementById('loading-status');
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const isMobileDevice =
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+  window.innerWidth <= 820;
+
+const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !isMobileDevice;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 container.appendChild(renderer.domElement);
 
@@ -33,7 +38,7 @@ const hemiLight = new THREE.HemisphereLight(0x9bb8ff, 0x3b2f2a, 0.85);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xffb46e, 2.85);
-sunLight.castShadow = true;
+sunLight.castShadow = !isMobileDevice;
 sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.near = 10;
 sunLight.shadow.camera.far = 360;
@@ -90,7 +95,7 @@ let duskEnvTexture = null;
 let isDusk = true;
 let isScooter = false; // Bicycle Riding mode
 let isFreeFly = false;
-let isHighQuality = true;
+let isHighQuality = !isMobileDevice;
 const naiwaRig = {
   pivot: null,
   mixer: null,
@@ -300,8 +305,10 @@ window.addEventListener('pointermove', (e) => {
   const dy = e.clientY - camCtrl.lastY;
   camCtrl.lastX = e.clientX;
   camCtrl.lastY = e.clientY;
-  camCtrl.yaw -= dx * 0.0055;
-  camCtrl.pitch = Math.max(-0.22, Math.min(1.28, camCtrl.pitch + dy * 0.0045));
+  const rotSensX = isMobileDevice ? 0.0078 : 0.0055;
+  const rotSensY = isMobileDevice ? 0.0062 : 0.0045;
+  camCtrl.yaw -= dx * rotSensX;
+  camCtrl.pitch = Math.max(-0.22, Math.min(1.28, camCtrl.pitch + dy * rotSensY));
 });
 window.addEventListener('pointerup', () => { camCtrl.dragging = false; });
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -328,13 +335,14 @@ joyEl.addEventListener('touchmove', (e) => {
       const rect = joyEl.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      let dx = (t.clientX - cx) / 40;
-      let dy = (t.clientY - cy) / 40;
+      // High-sensitivity joystick ramp (24px full deflection)
+      let dx = (t.clientX - cx) / 24;
+      let dy = (t.clientY - cy) / 24;
       const len = Math.hypot(dx, dy);
       if (len > 1) { dx /= len; dy /= len; }
       joyInput.x = dx;
       joyInput.y = dy;
-      joyStick.style.transform = `translate(${dx * 32}px, ${dy * 32}px)`;
+      joyStick.style.transform = `translate(${dx * 38}px, ${dy * 38}px)`;
     }
   }
 }, { passive: false });
@@ -381,8 +389,9 @@ gltfLoader.setDRACOLoader(dracoLoader);
 const texLoader = new THREE.TextureLoader();
 
 function setProgress(pct, msg) {
-  progressFill.style.width = `${pct}%`;
-  loadingStatus.textContent = msg;
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  progressFill.style.width = `${p}%`;
+  loadingStatus.textContent = `${msg} (${p}%)`;
 }
 
 function createWaterNormalTexture() {
@@ -444,11 +453,11 @@ async function initWorld() {
 
     setProgress(26, '正在加载骨骼绑定奶娃、信使自行车与校园车辆...');
     const [naiwaGltf, bikeGltf, hatchGltf, saloonGltf, truckGltf] = await Promise.all([
-      gltfLoader.loadAsync('./assets/v5/naiwa_rigged.glb?v=13'),
-      gltfLoader.loadAsync('./assets/v5/messenger_bike.glb?v=11'),
-      gltfLoader.loadAsync('./assets/v5/car_hatchback.glb?v=11'),
-      gltfLoader.loadAsync('./assets/v5/car_saloon.glb?v=11'),
-      gltfLoader.loadAsync('./assets/v5/truck_box.glb?v=11'),
+      gltfLoader.loadAsync('./assets/v5/naiwa_rigged.glb?v=16'),
+      gltfLoader.loadAsync('./assets/v5/messenger_bike.glb?v=15'),
+      gltfLoader.loadAsync('./assets/v5/car_hatchback.glb?v=15'),
+      gltfLoader.loadAsync('./assets/v5/car_saloon.glb?v=15'),
+      gltfLoader.loadAsync('./assets/v5/truck_box.glb?v=15'),
     ]);
     setupNaiwaRig(naiwaGltf);
     setupBikeRig(bikeGltf.scene);
@@ -459,32 +468,31 @@ async function initWorld() {
       truck: truckGltf.scene,
     };
 
-    setProgress(38, '正在加载 V5 电影级写实河北大学全境建筑...');
-    const campusGltf = await new Promise((resolve, reject) => {
+    setProgress(38, '正在优先加载地面与核心建筑');
+    const campusCoreGltf = await new Promise((resolve, reject) => {
       gltfLoader.load(
-        './assets/v5/campus_v5.glb?v=12',
+        './assets/v5/campus_core.glb?v=15',
         resolve,
         (xhr) => {
           if (xhr.total) {
-            const p = 38 + Math.round((xhr.loaded / xhr.total) * 38);
-            setProgress(p, `正在加载全校 V5 精修建筑 (${Math.round((xhr.loaded / 1048576) * 10) / 10} MB)...`);
+            const p = 38 + Math.round((xhr.loaded / xhr.total) * 44);
+            setProgress(p, `正在加载核心校园场景 ${(xhr.loaded / 1048576).toFixed(1)} MB`);
           }
         },
         reject
       );
     });
-    setupCampusScene(campusGltf.scene);
+    setupCampusScene(campusCoreGltf.scene);
 
-    setProgress(78, '正在加载 10 套精细校园小品并实例化全校植被、单车与车辆...');
-    const instRes = await fetch('./assets/v5/instances_v5.json?v=5');
-    const instBundle = await instRes.json();
-    await buildAllV5Instances(instBundle);
-    spawnCampusVehicles(window.__userVehicles);
-    await spawnCampusFineProps();
-
-    setProgress(96, '正在初始化校园小地图与 10 大地标导览...');
+    setProgress(88, '正在初始化校园小地图与 10 大地标导览');
     buildUIAndMarkers();
     applyAtmosphereMode();
+
+    // Sync initial quality button label (mobile auto-defaults to 流畅帧率)
+    const qBtnInit = document.getElementById('btn-quality');
+    const qLblInit = document.getElementById('lbl-quality');
+    if (qLblInit) qLblInit.textContent = isHighQuality ? '高清画质' : '流畅帧率';
+    if (qBtnInit) qBtnInit.classList.toggle('active', isHighQuality);
 
     // Spawn player cleanly in front of Hero New Campus Library!
     const libLm = campusData.landmarks.find((l) => l.id === 'library') || campusData.landmarks[1];
@@ -496,8 +504,26 @@ async function initWorld() {
       setTimeout(() => document.getElementById('controls-card').classList.add('collapsed'), 9000);
     }
 
-    setProgress(100, '加载完成，欢迎来到河北大学七一路校区！');
-    setTimeout(() => loadingOverlay.classList.add('fade-out'), 320);
+    setProgress(100, '加载完成，欢迎来到河北大学七一路校区');
+    setTimeout(() => loadingOverlay.classList.add('fade-out'), 240);
+
+    // Background lazy-loading: distant buildings + instanced trees/props + parked vehicles!
+    (async () => {
+      try {
+        const [distGltf, instRes] = await Promise.all([
+          gltfLoader.loadAsync('./assets/v5/campus_distant.glb?v=15'),
+          fetch('./assets/v5/instances_v5.json?v=15'),
+        ]);
+        setupCampusScene(distGltf.scene);
+        const instBundle = await instRes.json();
+        await buildAllV5Instances(instBundle);
+        spawnCampusVehicles(window.__userVehicles);
+        await spawnCampusFineProps();
+        if (!isHighQuality) applyQualityTier();
+      } catch (bgErr) {
+        console.warn('Background chunk load warning:', bgErr);
+      }
+    })();
   } catch (err) {
     console.error('Failed to initialize 3D campus:', err);
     loadingStatus.textContent = '加载出错：' + err.message;
@@ -955,27 +981,36 @@ async function buildAllV5Instances(bundle) {
   }
 }
 
-function toggleQuality() {
-  isHighQuality = !isHighQuality;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isHighQuality ? 2 : 1.15));
-  sunLight.shadow.mapSize.set(isHighQuality ? 2048 : 1024, isHighQuality ? 2048 : 1024);
+function applyQualityTier() {
+  const maxDpr = isMobileDevice ? (isHighQuality ? 1.5 : 1.25) : (isHighQuality ? 2.0 : 1.25);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+  const useShadows = isHighQuality;
+  renderer.shadowMap.enabled = useShadows;
+  sunLight.castShadow = useShadows;
+  if (useShadows) {
+    sunLight.shadow.mapSize.set(isMobileDevice ? 1024 : 2048, isMobileDevice ? 1024 : 2048);
+  }
   if (sunLight.shadow.map) {
     sunLight.shadow.map.dispose();
     sunLight.shadow.map = null;
   }
-  // In smooth mode, reduce dense tiny props (bikes/drains) by half for integrated GPUs
   for (const [k, meshes] of Object.entries(instancedGroupsByKey)) {
-    if (k.startsWith('bike_') || k === 'drain' || k === 'manhole') {
+    if (k.startsWith('bike_') || k === 'drain' || k === 'manhole' || k.startsWith('shrub_')) {
       for (const im of meshes) {
         if (!im.userData.fullCount) im.userData.fullCount = im.count;
-        im.count = isHighQuality ? im.userData.fullCount : Math.ceil(im.userData.fullCount * 0.4);
+        im.count = isHighQuality ? im.userData.fullCount : Math.ceil(im.userData.fullCount * 0.45);
       }
     }
   }
   const btn = document.getElementById('btn-quality');
   const lbl = document.getElementById('lbl-quality');
-  if (lbl) lbl.textContent = isHighQuality ? '高清画质' : '流畅模式';
+  if (lbl) lbl.textContent = isHighQuality ? '高清画质' : '流畅帧率';
   if (btn) btn.classList.toggle('active', isHighQuality);
+}
+
+function toggleQuality() {
+  isHighQuality = !isHighQuality;
+  applyQualityTier();
 }
 
 function buildInstancedTrees(protoScene, transforms) {

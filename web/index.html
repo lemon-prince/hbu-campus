@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>河北大学 · 七一路校区 3D 校园漫游</title>
-  <link rel="stylesheet" href="./style.css?v=14" />
+  <link rel="stylesheet" href="./style.css?v=15" />
 </head>
 <body>
   <div id="canvas-container"></div>
@@ -92,6 +92,12 @@
     <div id="teleport-list" class="teleport-list"></div>
   </div>
 
+  <!-- Mobile Portrait Landscape-Orientation Tip -->
+  <div id="landscape-hint" class="landscape-hint">
+    <span>📱 建议横屏游玩，3D 视野更开阔、摇杆更顺手！</span>
+    <button type="button" onclick="this.parentElement.style.display='none'">知道了</button>
+  </div>
+
   <!-- Mobile / Touch Virtual Joystick (bottom-left) & Action Pad (bottom-right) -->
   <div id="touch-joystick" class="touch-only" aria-label="虚拟摇杆">
     <div id="joy-stick"></div>
@@ -149,6 +155,6 @@
     </form>
   </aside>
 
-  <script type="module" src="./app.js?v=14"></script>
+  <script type="module" src="./app.js?v=16"></script>
 </body>
 </html>
