@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>河北大学 · 七一路校区 3D 校园漫游</title>
+  <link rel="stylesheet" href="./style.css?v=14" />
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Loading Screen -->
+  <div id="loading-overlay">
+    <div class="loader-inner">
+      <div class="loader-badge">HEBEI UNIVERSITY · QIYILU CAMPUS</div>
+      <h1 class="loader-title">河 北 大 学</h1>
+      <div class="loader-gold-line"></div>
+      <p class="loader-sub">实事求是 · 七一路校区第三人称 3D 漫游</p>
+      <div class="progress-track">
+        <div id="progress-fill" class="progress-fill"></div>
+      </div>
+      <div id="loading-status" class="loading-status">正在加载精修校园三维场景 (0%)...</div>
+    </div>
+  </div>
+
+  <!-- Top-Left Radar Minimap & Coordinates -->
+  <div id="hud-top-left" class="hud-panel">
+    <div class="minimap-wrap">
+      <canvas id="minimap-canvas" width="210" height="176"></canvas>
+      <div class="minimap-footer">
+        <span id="hud-zone-name">新区图书馆广场</span>
+        <span id="hud-coords">0, 0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Center Minimalist Brand Header -->
+  <div id="hud-top-center">
+    <span class="brand-cn">河北大学 · 七一路校区</span>
+    <span class="brand-sep">|</span>
+    <span class="brand-en">3D CAMPUS ROAMING</span>
+  </div>
+
+  <!-- Top-Right Controls & Atmosphere Switcher -->
+  <div id="hud-top-right">
+    <button id="btn-time" class="pill-btn active" title="切换黄昏亮灯 / 晴朗白天 (快捷键 T)">
+      <span class="icon">🌇</span> <span id="lbl-time">黄昏暮色</span>
+    </button>
+    <button id="btn-scooter" class="pill-btn" title="切换步行 / 骑自行车漫游 (快捷键 C)">
+      <span class="icon">🚲</span> <span id="lbl-scooter">步行漫游</span>
+    </button>
+    <button id="btn-camera" class="pill-btn" title="切换第三人称 / 自由航拍视角 (快捷键 V)">
+      <span class="icon">🎥</span> <span id="lbl-camera">第三人称</span>
+    </button>
+    <button id="btn-quality" class="pill-btn active" title="切换高清 / 流畅画质档位 (快捷键 Q)">
+      <span class="icon">✨</span> <span id="lbl-quality">高清画质</span>
+    </button>
+    <button id="btn-msgboard" class="pill-btn" title="打开校园建筑留言板 (快捷键 E)">
+      <span class="icon">💬</span> <span>留言板</span>
+    </button>
+    <button id="btn-help" class="pill-btn icon-only" title="显示/隐藏操作说明 (H)">?</button>
+  </div>
+
+  <!-- Right-Side Collapsible Controls Help Card -->
+  <div id="controls-card">
+    <div class="controls-title">操控指南</div>
+    <div class="ctrl-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>移动人物 / 航拍飞行</span></div>
+    <div class="ctrl-row"><kbd>鼠标拖拽</kbd> <span>360° 旋转跟随视角</span></div>
+    <div class="ctrl-row"><kbd>滚轮</kbd> <span>拉近 / 拉远镜头距离</span></div>
+    <div class="ctrl-row"><kbd>Shift</kbd> <span>按住加速跑步</span></div>
+    <div class="ctrl-row"><kbd>C</kbd> <span>切换步行 / 骑自行车疾行</span></div>
+    <div class="ctrl-row"><kbd>Space</kbd> <span>跳跃 / 航拍上升</span></div>
+    <div class="ctrl-row"><kbd>T</kbd> / <kbd>V</kbd> <span>昼夜光影 / 航拍视角</span></div>
+    <div class="ctrl-row"><kbd>1</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd> <span>舞 / 笑 / 躺平 / 挥手</span></div>
+    <div class="ctrl-row"><kbd>E</kbd> <span>打开附近建筑留言板</span></div>
+  </div>
+
+  <!-- Scheme A Borderless Cinema Landmark Proximity Intro -->
+  <div id="landmark-intro" class="hidden">
+    <div class="lm-meta"><span id="lm-num">02</span> <span class="lm-slash">/</span> <span id="lm-en">LIBRARY</span></div>
+    <h2 id="lm-cn">新区图书馆</h2>
+    <div class="lm-gold-rule"></div>
+    <p id="lm-desc">四柱擎天，蓝镜映湖，26级大台阶直通书海</p>
+  </div>
+
+  <!-- 3D Floating Landmark World Markers Layer -->
+  <div id="world-markers"></div>
+
+  <!-- Bottom 10-Landmark Quick Teleport Bar -->
+  <div id="teleport-dock">
+    <div class="dock-label">快速打卡传送</div>
+    <div id="teleport-list" class="teleport-list"></div>
+  </div>
+
+  <!-- Mobile / Touch Virtual Joystick (bottom-left) & Action Pad (bottom-right) -->
+  <div id="touch-joystick" class="touch-only" aria-label="虚拟摇杆">
+    <div id="joy-stick"></div>
+  </div>
+  <div id="touch-actions" class="touch-only" aria-label="手机动作按钮">
+    <div class="touch-emote-row">
+      <button type="button" class="touch-act-btn" data-action="dance" title="摇摆舞">💃<span>舞</span></button>
+      <button type="button" class="touch-act-btn" data-action="laugh" title="捧腹笑">🤣<span>笑</span></button>
+      <button type="button" class="touch-act-btn" data-action="lie" title="躺平摆烂">🛋️<span>躺</span></button>
+      <button type="button" class="touch-act-btn" data-action="wave" title="挥手打招呼">👋<span>挥</span></button>
+    </div>
+    <div class="touch-main-row">
+      <button type="button" class="touch-act-btn touch-act-primary" data-action="bike" title="切换骑车">🚲<span>骑车</span></button>
+      <button type="button" class="touch-act-btn touch-act-primary" data-action="jump" title="跳跃">⬆️<span>跳跃</span></button>
+    </div>
+  </div>
+
+  <!-- Nearby Building Message Board Prompt -->
+  <button id="msg-near-prompt" class="msg-near-prompt hidden" type="button">
+    <span>💬</span> <span id="msg-near-text">按 E 打开【新区图书馆】留言板</span>
+  </button>
+
+  <!-- Subtle Emote / Swim Status Toast -->
+  <div id="emote-toast" class="emote-toast hidden"></div>
+
+  <!-- Campus Building Message Board Glass Drawer -->
+  <aside id="msg-drawer" class="msg-drawer hidden" aria-label="校园建筑留言板">
+    <div class="msg-drawer-head">
+      <div>
+        <div id="msg-building-title" class="msg-title">新区图书馆 · 留言板</div>
+        <div id="msg-building-desc" class="msg-desc">四柱擎天，写下你的图书馆自习记忆</div>
+      </div>
+      <div class="msg-head-right">
+        <span id="msg-rt-badge" class="msg-rt-badge">○ 连接中</span>
+        <button id="msg-close" class="msg-close-btn" type="button" title="关闭 (Esc)">✕</button>
+      </div>
+    </div>
+
+    <div id="msg-tabs" class="msg-tabs"></div>
+
+    <div id="msg-list" class="msg-list">
+      <div class="msg-empty">正在读取留言...</div>
+    </div>
+
+    <form id="msg-form" class="msg-form" autocomplete="off">
+      <div class="msg-form-row">
+        <input id="msg-nickname" type="text" maxlength="20" placeholder="你的昵称（如：河大24级同学）" required />
+        <span id="msg-char-count" class="msg-char-count">0/100</span>
+      </div>
+      <textarea id="msg-content" rows="2" maxlength="100" placeholder="写下想对这里说的话（限100字，每分钟最多3条）..." required></textarea>
+      <div class="msg-form-foot">
+        <span id="msg-status" class="msg-status"></span>
+        <button id="msg-submit" type="submit" class="msg-submit-btn">发送留言</button>
+      </div>
+    </form>
+  </aside>
+
+  <script type="module" src="./app.js?v=14"></script>
+</body>
+</html>
