@@ -1,0 +1,20 @@
+{
+  "name": "河北大学 · 七一路校区 3D 校园漫游",
+  "short_name": "河大3D漫游",
+  "description": "河北大学七一路校区第三人称 3D 实景校园漫游、互动动作与实时留言板",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "theme_color": "#0c0f18",
+  "background_color": "#0c0f18",
+  "icons": [
+    {
+      "src": "./assets/icon-192.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

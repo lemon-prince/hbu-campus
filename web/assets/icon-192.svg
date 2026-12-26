@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e2742"/>
+      <stop offset="100%" stop-color="#0c0f18"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe08c"/>
+      <stop offset="100%" stop-color="#d98b2b"/>
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="40" fill="url(#bg)"/>
+  <circle cx="96" cy="96" r="70" fill="none" stroke="url(#gold)" stroke-width="5" opacity="0.85"/>
+  <text x="96" y="106" text-anchor="middle" font-family="STSong, SimSun, serif" font-size="60" font-weight="700" fill="#fff7e6">河大</text>
+  <text x="96" y="142" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#f5c66b" letter-spacing="3">3D CAMPUS</text>
+</svg>

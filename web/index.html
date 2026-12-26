@@ -2,12 +2,29 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c0f18" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="河大3D漫游" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.webmanifest?v=17" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon-192.svg" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.svg" />
   <title>河北大学 · 七一路校区 3D 校园漫游</title>
-  <link rel="stylesheet" href="./style.css?v=15" />
+  <link rel="stylesheet" href="./style.css?v=17" />
 </head>
 <body>
   <div id="canvas-container"></div>
+
+  <!-- WebGL Unavailable Friendly Fallback -->
+  <div id="webgl-fallback" class="webgl-fallback hidden" role="alert">
+    <div class="webgl-fallback-card">
+      <div class="loader-badge">HEBEI UNIVERSITY · 3D CAMPUS</div>
+      <h2>当前浏览器暂不支持 WebGL 3D 渲染</h2>
+      <p>请升级浏览器，或在系统设置中开启硬件加速；如在微信/抖音内置浏览器中遇到白屏，请点击右上角「···」选择使用 Safari / Chrome / Edge 打开。</p>
+    </div>
+  </div>
 
   <!-- Loading Screen -->
   <div id="loading-overlay">
@@ -19,7 +36,7 @@
       <div class="progress-track">
         <div id="progress-fill" class="progress-fill"></div>
       </div>
-      <div id="loading-status" class="loading-status">正在加载精修校园三维场景 (0%)...</div>
+      <div id="loading-status" class="loading-status">正在加载精修校园三维场景 (0%)</div>
     </div>
   </div>
 
@@ -28,54 +45,93 @@
     <div class="minimap-wrap">
       <canvas id="minimap-canvas" width="210" height="176"></canvas>
       <div class="minimap-footer">
-        <span id="hud-zone-name">新区图书馆广场</span>
+        <span id="hud-zone-name">新区图书馆</span>
         <span id="hud-coords">0, 0</span>
       </div>
     </div>
   </div>
 
-  <!-- Top-Center Minimalist Brand Header -->
+  <!-- Top-Center Minimalist Brand Header (wide screens only) -->
   <div id="hud-top-center">
     <span class="brand-cn">河北大学 · 七一路校区</span>
     <span class="brand-sep">|</span>
     <span class="brand-en">3D CAMPUS ROAMING</span>
   </div>
 
-  <!-- Top-Right Controls & Atmosphere Switcher -->
+  <!-- Top-Right Compact Universal Action Bar -->
   <div id="hud-top-right">
-    <button id="btn-time" class="pill-btn active" title="切换黄昏亮灯 / 晴朗白天 (快捷键 T)">
-      <span class="icon">🌇</span> <span id="lbl-time">黄昏暮色</span>
+    <button id="btn-emotes" class="pill-btn" type="button" title="动作表情 (1/3/4/5)">
+      <span class="icon">💃</span> <span class="btn-lbl">动作</span>
     </button>
-    <button id="btn-scooter" class="pill-btn" title="切换步行 / 骑自行车漫游 (快捷键 C)">
-      <span class="icon">🚲</span> <span id="lbl-scooter">步行漫游</span>
+    <button id="btn-scooter" class="pill-btn" type="button" title="切换步行 / 骑自行车 (快捷键 C)">
+      <span class="icon">🚲</span> <span id="lbl-scooter" class="btn-lbl">骑车</span>
     </button>
-    <button id="btn-camera" class="pill-btn" title="切换第三人称 / 自由航拍视角 (快捷键 V)">
-      <span class="icon">🎥</span> <span id="lbl-camera">第三人称</span>
+    <button id="btn-sprint" class="pill-btn" type="button" title="切换疾行加速 (快捷键 Shift)">
+      <span class="icon">⚡</span> <span id="lbl-sprint" class="btn-lbl">疾行</span>
     </button>
-    <button id="btn-quality" class="pill-btn active" title="切换高清 / 流畅画质档位 (快捷键 Q)">
-      <span class="icon">✨</span> <span id="lbl-quality">高清画质</span>
+    <button id="btn-msgboard" class="pill-btn" type="button" title="打开校园建筑留言板 (快捷键 E)">
+      <span class="icon">💬</span> <span class="btn-lbl">留言</span>
     </button>
-    <button id="btn-msgboard" class="pill-btn" title="打开校园建筑留言板 (快捷键 E)">
-      <span class="icon">💬</span> <span>留言板</span>
+    <button id="btn-menu" class="pill-btn" type="button" title="更多设置与全屏">
+      <span class="icon">☰</span> <span class="btn-lbl">菜单</span>
     </button>
-    <button id="btn-help" class="pill-btn icon-only" title="显示/隐藏操作说明 (H)">?</button>
   </div>
 
-  <!-- Right-Side Collapsible Controls Help Card -->
-  <div id="controls-card">
-    <div class="controls-title">操控指南</div>
-    <div class="ctrl-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>移动人物 / 航拍飞行</span></div>
-    <div class="ctrl-row"><kbd>鼠标拖拽</kbd> <span>360° 旋转跟随视角</span></div>
-    <div class="ctrl-row"><kbd>滚轮</kbd> <span>拉近 / 拉远镜头距离</span></div>
-    <div class="ctrl-row"><kbd>Shift</kbd> <span>按住加速跑步</span></div>
-    <div class="ctrl-row"><kbd>C</kbd> <span>切换步行 / 骑自行车疾行</span></div>
-    <div class="ctrl-row"><kbd>Space</kbd> <span>跳跃 / 航拍上升</span></div>
-    <div class="ctrl-row"><kbd>T</kbd> / <kbd>V</kbd> <span>昼夜光影 / 航拍视角</span></div>
-    <div class="ctrl-row"><kbd>1</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd> <span>舞 / 笑 / 躺平 / 挥手</span></div>
-    <div class="ctrl-row"><kbd>E</kbd> <span>打开附近建筑留言板</span></div>
+  <!-- Top-Right Emotes Popup Panel (mutually exclusive) -->
+  <div id="panel-emotes" class="top-popup hidden" role="menu" aria-label="动作列表">
+    <div class="popup-title">选择互动动作</div>
+    <div class="emote-grid">
+      <button type="button" class="popup-item-btn" data-emote="dance">💃 摇摆舞 <kbd>1</kbd></button>
+      <button type="button" class="popup-item-btn" data-emote="laugh">🤣 捧腹笑 <kbd>3</kbd></button>
+      <button type="button" class="popup-item-btn" data-emote="lie">🛋️ 躺平摆烂 <kbd>4</kbd></button>
+      <button type="button" class="popup-item-btn" data-emote="wave">👋 挥手招呼 <kbd>5</kbd></button>
+    </div>
   </div>
 
-  <!-- Scheme A Borderless Cinema Landmark Proximity Intro -->
+  <!-- Top-Right Menu Popup Panel (mutually exclusive) -->
+  <div id="panel-menu" class="top-popup hidden" role="menu" aria-label="功能菜单">
+    <div class="popup-title">场景与显示设置</div>
+    <div class="menu-list">
+      <button id="btn-time" type="button" class="popup-item-btn active">
+        <span>🌇 光影氛围</span> <strong id="lbl-time">黄昏暮色</strong>
+      </button>
+      <button id="btn-camera" type="button" class="popup-item-btn">
+        <span>🎥 观察视角</span> <strong id="lbl-camera">第三人称</strong>
+      </button>
+      <button id="btn-quality" type="button" class="popup-item-btn active">
+        <span>✨ 画质档位</span> <strong id="lbl-quality">高画质</strong>
+      </button>
+      <button id="btn-fullscreen" type="button" class="popup-item-btn">
+        <span>⛶ 全屏体验</span> <strong id="lbl-fullscreen">进入全屏</strong>
+      </button>
+      <button id="btn-help" type="button" class="popup-item-btn">
+        <span>❓ 操控说明</span> <strong>查看指南</strong>
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsible Controls Help Card (mutually exclusive) -->
+  <div id="controls-card" class="top-popup hidden">
+    <div class="popup-head-row">
+      <div class="popup-title">操控指南</div>
+      <button id="btn-help-close" type="button" class="mini-close-btn">✕</button>
+    </div>
+    <div class="ctrl-row"><kbd>W/A/S/D</kbd><span>或左下摇杆移动</span></div>
+    <div class="ctrl-row"><kbd>右侧空白拖动</kbd><span>360° 旋转视角</span></div>
+    <div class="ctrl-row"><kbd>右下跳跃</kbd><span>或 Space 跳跃</span></div>
+    <div class="ctrl-row"><kbd>⚡ 疾行</kbd><span>点按切换加速（无需长按）</span></div>
+    <div class="ctrl-row"><kbd>C</kbd><span>步行 / 骑自行车切换</span></div>
+    <div class="ctrl-row"><kbd>1/3/4/5</kbd><span>舞 / 笑 / 躺平 / 挥手</span></div>
+    <div class="ctrl-row"><kbd>E</kbd><span>打开附近建筑留言板</span></div>
+  </div>
+
+  <!-- Subtle Portrait Hint (dismissible, never blocks portrait play) -->
+  <div id="landscape-hint" class="landscape-hint">
+    <span>📱 横屏体验更好</span>
+    <button type="button" id="btn-landscape-dismiss">✕</button>
+  </div>
+
+  <!-- Scheme A Borderless Cinema Landmark Proximity Intro (desktop wide screens) -->
   <div id="landmark-intro" class="hidden">
     <div class="lm-meta"><span id="lm-num">02</span> <span class="lm-slash">/</span> <span id="lm-en">LIBRARY</span></div>
     <h2 id="lm-cn">新区图书馆</h2>
@@ -86,41 +142,38 @@
   <!-- 3D Floating Landmark World Markers Layer -->
   <div id="world-markers"></div>
 
-  <!-- Bottom 10-Landmark Quick Teleport Bar -->
-  <div id="teleport-dock">
-    <div class="dock-label">快速打卡传送</div>
-    <div id="teleport-list" class="teleport-list"></div>
+  <!-- Bottom-Center Collapsible Teleport Control (Universal: Portrait, Landscape, Tablet, Desktop) -->
+  <div id="teleport-wrap" class="teleport-wrap">
+    <div id="teleport-popover" class="teleport-popover hidden" role="dialog" aria-label="快速打卡传送列表">
+      <div class="tp-pop-head">
+        <span>📍 选择校园地标快速传送</span>
+        <button id="btn-tp-close" type="button" class="mini-close-btn">✕</button>
+      </div>
+      <div id="teleport-list" class="teleport-list"></div>
+    </div>
+    <button id="btn-teleport-toggle" class="tp-toggle-btn" type="button" aria-expanded="false">
+      <span>📍</span> <span>传送</span>
+    </button>
   </div>
 
-  <!-- Mobile Portrait Landscape-Orientation Tip -->
-  <div id="landscape-hint" class="landscape-hint">
-    <span>📱 建议横屏游玩，3D 视野更开阔、摇杆更顺手！</span>
-    <button type="button" onclick="this.parentElement.style.display='none'">知道了</button>
-  </div>
-
-  <!-- Mobile / Touch Virtual Joystick (bottom-left) & Action Pad (bottom-right) -->
-  <div id="touch-joystick" class="touch-only" aria-label="虚拟摇杆">
+  <!-- Bottom-Left Virtual Joystick (Move Only, Never Rotates Camera) -->
+  <div id="touch-joystick" class="touch-only" aria-label="移动摇杆">
+    <div class="joy-ring-dots"></div>
     <div id="joy-stick"></div>
   </div>
-  <div id="touch-actions" class="touch-only" aria-label="手机动作按钮">
-    <div class="touch-emote-row">
-      <button type="button" class="touch-act-btn" data-action="dance" title="摇摆舞">💃<span>舞</span></button>
-      <button type="button" class="touch-act-btn" data-action="laugh" title="捧腹笑">🤣<span>笑</span></button>
-      <button type="button" class="touch-act-btn" data-action="lie" title="躺平摆烂">🛋️<span>躺</span></button>
-      <button type="button" class="touch-act-btn" data-action="wave" title="挥手打招呼">👋<span>挥</span></button>
-    </div>
-    <div class="touch-main-row">
-      <button type="button" class="touch-act-btn touch-act-primary" data-action="bike" title="切换骑车">🚲<span>骑车</span></button>
-      <button type="button" class="touch-act-btn touch-act-primary" data-action="jump" title="跳跃">⬆️<span>跳跃</span></button>
-    </div>
-  </div>
 
-  <!-- Nearby Building Message Board Prompt -->
+  <!-- Bottom-Right Single Jump Button (Right Blank Area Free for Camera Drag) -->
+  <button id="touch-jump" class="touch-only touch-jump-btn" type="button" aria-label="跳跃">
+    <span class="jump-ico">⬆️</span>
+    <span class="jump-txt">跳跃</span>
+  </button>
+
+  <!-- Nearby Building Message Board Prompt (desktop only) -->
   <button id="msg-near-prompt" class="msg-near-prompt hidden" type="button">
     <span>💬</span> <span id="msg-near-text">按 E 打开【新区图书馆】留言板</span>
   </button>
 
-  <!-- Subtle Emote / Swim Status Toast -->
+  <!-- Subtle Emote / Swim / Fullscreen Status Toast -->
   <div id="emote-toast" class="emote-toast hidden"></div>
 
   <!-- Campus Building Message Board Glass Drawer -->
@@ -155,6 +208,6 @@
     </form>
   </aside>
 
-  <script type="module" src="./app.js?v=16"></script>
+  <script type="module" src="./app.js?v=17"></script>
 </body>
 </html>

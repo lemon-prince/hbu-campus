@@ -13,32 +13,71 @@ const loadingOverlay = document.getElementById('loading-overlay');
 const progressFill = document.getElementById('progress-fill');
 const loadingStatus = document.getElementById('loading-status');
 
+// --- Device & Browser Capability Detection ---
+const UA = navigator.userAgent || '';
+const isWeChatOrDouyin = /MicroMessenger|Aweme|BytedanceWebview|QQ\//i.test(UA);
+const isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isMobileDevice =
-  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(UA) ||
   (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
   window.innerWidth <= 820;
 
-const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
-renderer.shadowMap.enabled = !isMobileDevice;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-container.appendChild(renderer.domElement);
+const hwCores = navigator.hardwareConcurrency || 4;
+const devMem = navigator.deviceMemory || 4;
+let qualityTier = 'high'; // 'high' | 'medium' | 'low'
+if (isMobileDevice) {
+  qualityTier = (hwCores <= 4 || devMem <= 4) ? 'low' : 'medium';
+} else if (hwCores <= 4) {
+  qualityTier = 'medium';
+}
+
+function getViewportSize() {
+  const vv = window.visualViewport;
+  const w = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+  const h = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
+  return { w, h };
+}
+
+function showWebGLFallback() {
+  const fb = document.getElementById('webgl-fallback');
+  if (fb) fb.classList.remove('hidden');
+  if (loadingOverlay) loadingOverlay.style.display = 'none';
+}
+
+let renderer;
+try {
+  const testCanvas = document.createElement('canvas');
+  const gl = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
+  if (!gl) throw new Error('WebGL unavailable');
+  const { w: initW, h: initH } = getViewportSize();
+  renderer = new THREE.WebGLRenderer({ antialias: qualityTier === 'high', powerPreference: 'high-performance' });
+  const initMaxDpr = qualityTier === 'high' ? 2.0 : (qualityTier === 'medium' ? 1.5 : 1.15);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initMaxDpr));
+  renderer.setSize(initW, initH);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = qualityTier === 'high';
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+} catch (webglErr) {
+  console.error('WebGL initialization failed:', webglErr);
+  showWebGLFallback();
+  throw webglErr;
+}
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x3a2e42, 0.00072);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.25, 3200);
+const { w: _camW, h: _camH } = getViewportSize();
+const camera = new THREE.PerspectiveCamera(52, _camW / _camH, 0.25, 3200);
 
 // --- Lighting (Dusk Golden-Hour <-> Sunny Daytime Toggle) ---
 const hemiLight = new THREE.HemisphereLight(0x9bb8ff, 0x3b2f2a, 0.85);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xffb46e, 2.85);
-sunLight.castShadow = !isMobileDevice;
+sunLight.castShadow = qualityTier === 'high';
 sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.near = 10;
 sunLight.shadow.camera.far = 360;
@@ -95,7 +134,9 @@ let duskEnvTexture = null;
 let isDusk = true;
 let isScooter = false; // Bicycle Riding mode
 let isFreeFly = false;
-let isHighQuality = !isMobileDevice;
+let isHighQuality = qualityTier === 'high';
+let isSprinting = false; // Tap-to-toggle sprint state (works on mobile & desktop!)
+let worldLoaded = false;
 const naiwaRig = {
   pivot: null,
   mixer: null,
@@ -260,21 +301,109 @@ const camCtrl = {
   targetDist: 6.4,
   smoothLook: new THREE.Vector3(-243, 1.7, 30),
   freePos: new THREE.Vector3(-240, 65, 120),
-  dragging: false,
+  pointerId: null,
+  startX: 0,
+  startY: 0,
   lastX: 0,
   lastY: 0,
+  moved: false,
 };
 
-// --- Input Handling ---
+// --- Single-Open Panel Manager (mutually exclusive popups & click-outside close) ---
+function closeAllPanels(except = null) {
+  const panels = [
+    ['emotes', document.getElementById('panel-emotes'), document.getElementById('btn-emotes')],
+    ['menu', document.getElementById('panel-menu'), document.getElementById('btn-menu')],
+    ['help', document.getElementById('controls-card'), null],
+    ['teleport', document.getElementById('teleport-popover'), document.getElementById('btn-teleport-toggle')],
+  ];
+  for (const [id, el, btn] of panels) {
+    if (id === except) continue;
+    if (el) el.classList.add('hidden');
+    if (btn) {
+      btn.classList.remove('active');
+      if (btn.hasAttribute('aria-expanded')) btn.setAttribute('aria-expanded', 'false');
+    }
+  }
+  if (except !== 'msg' && messageBoard.isOpen) {
+    messageBoard.close();
+  }
+}
+
+function togglePanel(id, el, btn) {
+  if (!el) return;
+  const willOpen = el.classList.contains('hidden');
+  closeAllPanels(willOpen ? id : null);
+  el.classList.toggle('hidden', !willOpen);
+  if (btn) {
+    btn.classList.toggle('active', willOpen);
+    if (btn.hasAttribute('aria-expanded')) btn.setAttribute('aria-expanded', String(willOpen));
+  }
+}
+
+function toggleSprint() {
+  isSprinting = !isSprinting;
+  const btn = document.getElementById('btn-sprint');
+  if (btn) btn.classList.toggle('active', isSprinting);
+  showEmoteToast(isSprinting ? '⚡ 已开启疾行加速（再点关闭）' : '🚶 已关闭疾行');
+}
+
+function updateFullscreenLabel() {
+  const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  const lbl = document.getElementById('lbl-fullscreen');
+  const btn = document.getElementById('btn-fullscreen');
+  if (lbl) lbl.textContent = isFs ? '退出全屏' : '进入全屏';
+  if (btn) btn.classList.toggle('active', isFs);
+}
+
+async function toggleFullscreen() {
+  closeAllPanels();
+  const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  if (isFs) {
+    try {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+    } catch {}
+    updateFullscreenLabel();
+    syncViewportSize();
+    return;
+  }
+  if (isWeChatOrDouyin) {
+    showEmoteToast('当前内置浏览器不支持全屏，请点右上角「···」用系统浏览器打开体验更佳');
+    return;
+  }
+  const el = document.documentElement;
+  const reqFs = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (isIOS || !reqFs) {
+    showEmoteToast('iPhone 请点 Safari 底部「分享」→「添加到主屏幕」，从桌面打开即可全屏');
+    return;
+  }
+  try {
+    await reqFs.call(el);
+    if (screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
+  } catch {
+    showEmoteToast('当前浏览器限制网页全屏，横屏状态下已自动全屏适配');
+  }
+  updateFullscreenLabel();
+  syncViewportSize();
+}
+
+// --- Input Handling (Keyboard + Multi-Touch Unified Pointer Events) ---
 const keys = {};
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && messageBoard.isOpen) {
-    messageBoard.close();
+  if (e.code === 'Escape') {
+    closeAllPanels();
     return;
   }
   if (messageBoard.isTyping()) return;
   keys[e.code] = true;
-  if (e.code === 'KeyE' && !e.repeat && !isFreeFly) messageBoard.toggleNearby();
+  if (e.code === 'KeyE' && !e.repeat && !isFreeFly) {
+    if (!messageBoard.isOpen) closeAllPanels('msg');
+    messageBoard.toggleNearby();
+  }
   if (e.code === 'Digit1' && !e.repeat) triggerEmote('dance');
   if (e.code === 'Digit3' && !e.repeat) triggerEmote('laugh');
   if (e.code === 'Digit4' && !e.repeat) triggerEmote('lie');
@@ -283,7 +412,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !e.repeat) toggleTimeOfDay();
   if (e.code === 'KeyV' && !e.repeat) toggleCameraMode();
   if (e.code === 'KeyG' && !e.repeat) toggleQuality();
-  if (e.code === 'KeyH' && !e.repeat) document.getElementById('controls-card').classList.toggle('collapsed');
+  if (e.code === 'KeyH' && !e.repeat) togglePanel('help', document.getElementById('controls-card'), null);
   if (e.code === 'Space' && !isFreeFly && player.onGround && !player.isSwimming) {
     clearEmote();
     player.velY = isScooter ? 5.6 : 6.4;
@@ -292,92 +421,123 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
-renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (e.button === 0 || e.button === 2) {
-    camCtrl.dragging = true;
-    camCtrl.lastX = e.clientX;
-    camCtrl.lastY = e.clientY;
+// Prevent double-tap zoom & context menu globally
+let lastTouchEndTs = 0;
+document.addEventListener('touchend', (e) => {
+  const now = Date.now();
+  if (now - lastTouchEndTs < 300 && e.target === renderer.domElement) {
+    e.preventDefault();
   }
+  lastTouchEndTs = now;
+}, { passive: false });
+
+// Camera Orbit Drag via Pointer Events (independent pointerId so Left Joystick + Right Camera + Jump work simultaneously!)
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+  if (e.pointerId === joyPointerId) return;
+  if (camCtrl.pointerId !== null) return;
+  camCtrl.pointerId = e.pointerId;
+  camCtrl.startX = e.clientX;
+  camCtrl.startY = e.clientY;
+  camCtrl.lastX = e.clientX;
+  camCtrl.lastY = e.clientY;
+  camCtrl.moved = false;
+  try { renderer.domElement.setPointerCapture(e.pointerId); } catch {}
 });
-window.addEventListener('pointermove', (e) => {
-  if (!camCtrl.dragging) return;
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== camCtrl.pointerId) return;
   const dx = e.clientX - camCtrl.lastX;
   const dy = e.clientY - camCtrl.lastY;
   camCtrl.lastX = e.clientX;
   camCtrl.lastY = e.clientY;
-  const rotSensX = isMobileDevice ? 0.0078 : 0.0055;
-  const rotSensY = isMobileDevice ? 0.0062 : 0.0045;
+  if (Math.hypot(e.clientX - camCtrl.startX, e.clientY - camCtrl.startY) > 6) {
+    camCtrl.moved = true;
+  }
+  const rotSensX = e.pointerType === 'touch' ? 0.0076 : 0.0055;
+  const rotSensY = e.pointerType === 'touch' ? 0.0060 : 0.0045;
   camCtrl.yaw -= dx * rotSensX;
   camCtrl.pitch = Math.max(-0.22, Math.min(1.28, camCtrl.pitch + dy * rotSensY));
 });
-window.addEventListener('pointerup', () => { camCtrl.dragging = false; });
+
+const endCamPointer = (e) => {
+  if (e.pointerId !== camCtrl.pointerId) return;
+  try { renderer.domElement.releasePointerCapture(e.pointerId); } catch {}
+  const wasTap = !camCtrl.moved;
+  camCtrl.pointerId = null;
+  // Tapping blank canvas closes any open popup panel
+  if (wasTap) closeAllPanels();
+};
+renderer.domElement.addEventListener('pointerup', endCamPointer);
+renderer.domElement.addEventListener('pointercancel', endCamPointer);
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 renderer.domElement.addEventListener('wheel', (e) => {
   camCtrl.targetDist = Math.max(2.2, Math.min(18.0, camCtrl.targetDist + e.deltaY * 0.005));
 }, { passive: true });
 
-// Touch Virtual Joystick
+// Bottom-Left Virtual Joystick via Unified Pointer Events (Move ONLY — NEVER rotates camera!)
 const joyInput = { x: 0, y: 0 };
 const joyEl = document.getElementById('touch-joystick');
 const joyStick = document.getElementById('joy-stick');
-let joyTouchId = null;
-joyEl.addEventListener('touchstart', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  const t = e.changedTouches[0];
-  joyTouchId = t.identifier;
-}, { passive: false });
-joyEl.addEventListener('touchmove', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  for (const t of e.changedTouches) {
-    if (t.identifier === joyTouchId) {
-      const rect = joyEl.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      // High-sensitivity joystick ramp (24px full deflection)
-      let dx = (t.clientX - cx) / 24;
-      let dy = (t.clientY - cy) / 24;
-      const len = Math.hypot(dx, dy);
-      if (len > 1) { dx /= len; dy /= len; }
-      joyInput.x = dx;
-      joyInput.y = dy;
-      joyStick.style.transform = `translate(${dx * 38}px, ${dy * 38}px)`;
-    }
+let joyPointerId = null;
+
+function updateJoyFromClient(clientX, clientY) {
+  const rect = joyEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const maxR = Math.max(22, rect.width * 0.30);
+  let dx = (clientX - cx) / maxR;
+  let dy = (clientY - cy) / maxR;
+  const len = Math.hypot(dx, dy);
+  if (len > 1) { dx /= len; dy /= len; }
+  joyInput.x = dx;
+  joyInput.y = dy;
+  const px = dx * maxR;
+  const py = dy * maxR;
+  joyStick.style.transform = `translate(calc(-50% + ${px}px), calc(-50% + ${py}px))`;
+}
+
+function resetJoy(e) {
+  if (e && joyPointerId !== null && e.pointerId !== joyPointerId) return;
+  if (joyPointerId !== null) {
+    try { joyEl.releasePointerCapture(joyPointerId); } catch {}
   }
-}, { passive: false });
-const resetJoy = () => {
-  joyTouchId = null;
+  joyPointerId = null;
   joyInput.x = 0;
   joyInput.y = 0;
-  joyStick.style.transform = 'translate(0px, 0px)';
-};
-joyEl.addEventListener('touchend', resetJoy);
-joyEl.addEventListener('touchcancel', resetJoy);
+  joyStick.style.transform = 'translate(-50%, -50%)';
+}
 
-// Mobile Bottom-Right Touch Action Buttons (Jump / Bike / Dance / Laugh / Lie / Wave)
-const touchActionsEl = document.getElementById('touch-actions');
-if (touchActionsEl) {
-  touchActionsEl.querySelectorAll('.touch-act-btn').forEach((btn) => {
-    const fire = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const act = btn.dataset.action;
-      if (act === 'jump') {
-        if (!isFreeFly && player.onGround && !player.isSwimming) {
-          clearEmote();
-          player.velY = isScooter ? 5.6 : 6.4;
-          player.onGround = false;
-        }
-      } else if (act === 'bike') {
-        clearEmote();
-        toggleScooter();
-      } else if (act === 'dance' || act === 'laugh' || act === 'lie' || act === 'wave') {
-        triggerEmote(act);
-      }
-    };
-    btn.addEventListener('touchstart', fire, { passive: false });
-    btn.addEventListener('click', fire);
+if (joyEl) {
+  joyEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (joyPointerId !== null) return;
+    joyPointerId = e.pointerId;
+    try { joyEl.setPointerCapture(e.pointerId); } catch {}
+    updateJoyFromClient(e.clientX, e.clientY);
+  });
+  joyEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    updateJoyFromClient(e.clientX, e.clientY);
+  });
+  joyEl.addEventListener('pointerup', resetJoy);
+  joyEl.addEventListener('pointercancel', resetJoy);
+}
+
+// Bottom-Right Single Jump Button via Unified Pointer Events (never steals joystick or camera!)
+const touchJumpBtn = document.getElementById('touch-jump');
+if (touchJumpBtn) {
+  touchJumpBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isFreeFly && player.onGround && !player.isSwimming) {
+      clearEmote();
+      player.velY = isScooter ? 5.6 : 6.4;
+      player.onGround = false;
+    }
   });
 }
 
@@ -488,24 +648,18 @@ async function initWorld() {
     buildUIAndMarkers();
     applyAtmosphereMode();
 
-    // Sync initial quality button label (mobile auto-defaults to 流畅帧率)
-    const qBtnInit = document.getElementById('btn-quality');
-    const qLblInit = document.getElementById('lbl-quality');
-    if (qLblInit) qLblInit.textContent = isHighQuality ? '高清画质' : '流畅帧率';
-    if (qBtnInit) qBtnInit.classList.toggle('active', isHighQuality);
+    // Sync initial quality tier UI
+    applyQualityTier();
 
     // Spawn player cleanly in front of Hero New Campus Library!
     const libLm = campusData.landmarks.find((l) => l.id === 'library') || campusData.landmarks[1];
     teleportToLandmark(libLm, true);
 
-    if (window.innerWidth < 960) {
-      document.getElementById('controls-card').classList.add('collapsed');
-    } else {
-      setTimeout(() => document.getElementById('controls-card').classList.add('collapsed'), 9000);
-    }
-
     setProgress(100, '加载完成，欢迎来到河北大学七一路校区');
-    setTimeout(() => loadingOverlay.classList.add('fade-out'), 240);
+    setTimeout(() => {
+      loadingOverlay.classList.add('fade-out');
+      worldLoaded = true;
+    }, 240);
 
     // Background lazy-loading: distant buildings + instanced trees/props + parked vehicles!
     (async () => {
@@ -982,35 +1136,40 @@ async function buildAllV5Instances(bundle) {
 }
 
 function applyQualityTier() {
-  const maxDpr = isMobileDevice ? (isHighQuality ? 1.5 : 1.25) : (isHighQuality ? 2.0 : 1.25);
+  isHighQuality = qualityTier === 'high';
+  const maxDpr = qualityTier === 'high' ? 2.0 : (qualityTier === 'medium' ? 1.5 : 1.15);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-  const useShadows = isHighQuality;
+  const useShadows = qualityTier === 'high' || (qualityTier === 'medium' && !isMobileDevice);
   renderer.shadowMap.enabled = useShadows;
   sunLight.castShadow = useShadows;
   if (useShadows) {
-    sunLight.shadow.mapSize.set(isMobileDevice ? 1024 : 2048, isMobileDevice ? 1024 : 2048);
+    const sSize = qualityTier === 'high' ? 2048 : 1024;
+    sunLight.shadow.mapSize.set(sSize, sSize);
   }
   if (sunLight.shadow.map) {
     sunLight.shadow.map.dispose();
     sunLight.shadow.map = null;
   }
+  const propFactor = qualityTier === 'high' ? 1.0 : (qualityTier === 'medium' ? 0.72 : 0.42);
   for (const [k, meshes] of Object.entries(instancedGroupsByKey)) {
     if (k.startsWith('bike_') || k === 'drain' || k === 'manhole' || k.startsWith('shrub_')) {
       for (const im of meshes) {
         if (!im.userData.fullCount) im.userData.fullCount = im.count;
-        im.count = isHighQuality ? im.userData.fullCount : Math.ceil(im.userData.fullCount * 0.45);
+        im.count = Math.max(1, Math.ceil(im.userData.fullCount * propFactor));
       }
     }
   }
   const btn = document.getElementById('btn-quality');
   const lbl = document.getElementById('lbl-quality');
-  if (lbl) lbl.textContent = isHighQuality ? '高清画质' : '流畅帧率';
-  if (btn) btn.classList.toggle('active', isHighQuality);
+  const tierLabel = qualityTier === 'high' ? '高画质' : (qualityTier === 'medium' ? '中画质' : '低画质(帧率优先)');
+  if (lbl) lbl.textContent = tierLabel;
+  if (btn) btn.classList.toggle('active', qualityTier === 'high');
 }
 
 function toggleQuality() {
-  isHighQuality = !isHighQuality;
+  qualityTier = qualityTier === 'high' ? 'medium' : (qualityTier === 'medium' ? 'low' : 'high');
   applyQualityTier();
+  showEmoteToast(`✨ 已切换至 ${qualityTier === 'high' ? '高画质' : qualityTier === 'medium' ? '中画质' : '低画质（帧率优先）'}`);
 }
 
 function buildInstancedTrees(protoScene, transforms) {
@@ -1393,38 +1552,93 @@ const markerEls = [];
 let activeIntroId = null;
 
 function buildUIAndMarkers() {
-  document.getElementById('btn-time').addEventListener('click', toggleTimeOfDay);
-  document.getElementById('btn-scooter').addEventListener('click', toggleScooter);
-  document.getElementById('btn-camera').addEventListener('click', toggleCameraMode);
+  // Top-right compact bar & mutually-exclusive popup panels
+  const btnEmotes = document.getElementById('btn-emotes');
+  const panelEmotes = document.getElementById('panel-emotes');
+  if (btnEmotes && panelEmotes) {
+    btnEmotes.addEventListener('click', (e) => { e.stopPropagation(); togglePanel('emotes', panelEmotes, btnEmotes); });
+    panelEmotes.querySelectorAll('[data-emote]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerEmote(b.dataset.emote);
+        closeAllPanels();
+      });
+    });
+  }
+
+  const btnMenu = document.getElementById('btn-menu');
+  const panelMenu = document.getElementById('panel-menu');
+  if (btnMenu && panelMenu) {
+    btnMenu.addEventListener('click', (e) => { e.stopPropagation(); togglePanel('menu', panelMenu, btnMenu); });
+  }
+
+  const btnSprint = document.getElementById('btn-sprint');
+  if (btnSprint) btnSprint.addEventListener('click', (e) => { e.stopPropagation(); toggleSprint(); });
+
+  const btnFs = document.getElementById('btn-fullscreen');
+  if (btnFs) btnFs.addEventListener('click', (e) => { e.stopPropagation(); toggleFullscreen(); });
+
+  const btnMsgTop = document.getElementById('btn-msgboard');
+  if (btnMsgTop) {
+    btnMsgTop.addEventListener('click', () => {
+      if (messageBoard.isOpen) closeAllPanels('msg');
+    });
+  }
+
+  document.getElementById('btn-time').addEventListener('click', (e) => { e.stopPropagation(); toggleTimeOfDay(); });
+  document.getElementById('btn-scooter').addEventListener('click', (e) => { e.stopPropagation(); clearEmote(); toggleScooter(); });
+  document.getElementById('btn-camera').addEventListener('click', (e) => { e.stopPropagation(); toggleCameraMode(); });
   const qBtn = document.getElementById('btn-quality');
-  if (qBtn) qBtn.addEventListener('click', toggleQuality);
-  document.getElementById('btn-help').addEventListener('click', () => {
-    document.getElementById('controls-card').classList.toggle('collapsed');
-  });
+  if (qBtn) qBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleQuality(); });
+
+  const helpCard = document.getElementById('controls-card');
+  const btnHelp = document.getElementById('btn-help');
+  const btnHelpClose = document.getElementById('btn-help-close');
+  if (btnHelp && helpCard) btnHelp.addEventListener('click', (e) => { e.stopPropagation(); togglePanel('help', helpCard, null); });
+  if (btnHelpClose) btnHelpClose.addEventListener('click', (e) => { e.stopPropagation(); closeAllPanels(); });
+
+  const btnLandDismiss = document.getElementById('btn-landscape-dismiss');
+  if (btnLandDismiss) {
+    btnLandDismiss.addEventListener('click', () => {
+      const el = document.getElementById('landscape-hint');
+      if (el) el.style.display = 'none';
+    });
+  }
+
+  // Bottom-center collapsible teleport popover
+  const btnTpToggle = document.getElementById('btn-teleport-toggle');
+  const tpPopover = document.getElementById('teleport-popover');
+  const btnTpClose = document.getElementById('btn-tp-close');
+  if (btnTpToggle && tpPopover) {
+    btnTpToggle.addEventListener('click', (e) => { e.stopPropagation(); togglePanel('teleport', tpPopover, btnTpToggle); });
+  }
+  if (btnTpClose) btnTpClose.addEventListener('click', (e) => { e.stopPropagation(); closeAllPanels(); });
 
   const tpList = document.getElementById('teleport-list');
-  tpList.addEventListener('wheel', (e) => {
-    if (Math.abs(e.deltaY) > 0) {
-      e.preventDefault();
-      tpList.scrollLeft += e.deltaY;
-    }
-  }, { passive: false });
   const markersWrap = document.getElementById('world-markers');
 
   for (const lm of campusData.landmarks) {
-    // Bottom dock teleport pill
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'tp-btn';
     btn.dataset.id = lm.id;
     btn.textContent = `${lm.num} ${lm.cn}`;
-    btn.addEventListener('click', () => teleportToLandmark(lm, true));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      teleportToLandmark(lm, true);
+      closeAllPanels(); // Auto-collapse teleport list after selection!
+    });
     tpList.appendChild(btn);
 
     // 3D floating world pin
     const pin = document.createElement('div');
     pin.className = 'world-pin';
     pin.innerHTML = `<div class="world-pin-label">${lm.cn}</div><div class="world-pin-stem"></div><div class="world-pin-dot"></div>`;
-    pin.addEventListener('click', () => teleportToLandmark(lm, true));
+    pin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      teleportToLandmark(lm, true);
+      closeAllPanels();
+    });
     markersWrap.appendChild(pin);
     markerEls.push({ lm, el: pin });
   }
@@ -1681,7 +1895,7 @@ function updateLoop() {
     moveVec.addScaledVector(camRight, inSide);
     const inputMag = Math.min(1.0, moveVec.length());
 
-    const sprinting = keys['ShiftLeft'] || keys['ShiftRight'];
+    const sprinting = isSprinting || keys['ShiftLeft'] || keys['ShiftRight'];
     const maxSpeed = player.isSwimming
       ? (sprinting ? 6.8 : 4.2)
       : (isScooter ? (sprinting ? 22.0 : 15.5) : (sprinting ? 9.8 : 4.9));
@@ -1787,15 +2001,55 @@ function updateLoop() {
   messageBoard.updateWorldPins(camera, player.pos, _msgProjVec);
   drawMinimap();
   renderer.render(scene, camera);
+
+  // Rolling FPS Auto-Downgrade Watchdog (if sustained < 24fps for 6s after load, step down 1 tier)
+  if (worldLoaded && qualityTier !== 'low') {
+    fpsFrames += 1;
+    fpsAccum += dt;
+    if (fpsAccum >= 3.0) {
+      const avgFps = fpsFrames / fpsAccum;
+      fpsFrames = 0;
+      fpsAccum = 0;
+      if (avgFps < 24) {
+        lowFpsStrikes += 1;
+        if (lowFpsStrikes >= 2) {
+          lowFpsStrikes = 0;
+          qualityTier = qualityTier === 'high' ? 'medium' : 'low';
+          applyQualityTier();
+          showEmoteToast('⚡ 检测到帧率偏低，已自动切换至更流畅画质档');
+        }
+      } else {
+        lowFpsStrikes = 0;
+      }
+    }
+  }
 }
 
-window.__campusDebug = { triggerEmote, messageBoard, player, naiwaRig };
+let fpsFrames = 0;
+let fpsAccum = 0;
+let lowFpsStrikes = 0;
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function syncViewportSize() {
+  const { w, h } = getViewportSize();
+  document.documentElement.style.setProperty('--app-h', `${h}px`);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  const maxDpr = qualityTier === 'high' ? 2.0 : (qualityTier === 'medium' ? 1.5 : 1.15);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+  renderer.setSize(w, h);
+}
 
+window.__campusDebug = { triggerEmote, messageBoard, player, naiwaRig, camCtrl, closeAllPanels, syncViewportSize };
+
+window.addEventListener('resize', syncViewportSize);
+window.addEventListener('orientationchange', () => setTimeout(syncViewportSize, 120));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncViewportSize);
+  window.visualViewport.addEventListener('scroll', syncViewportSize);
+}
+document.addEventListener('fullscreenchange', () => { updateFullscreenLabel(); syncViewportSize(); });
+document.addEventListener('webkitfullscreenchange', () => { updateFullscreenLabel(); syncViewportSize(); });
+
+syncViewportSize();
 initWorld();
 updateLoop();
