@@ -918,3 +918,288 @@ kbd {
   flex-shrink: 0;
 }
 .msg-submit-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+
+/* ============================================================================
+ * Treasure-Map Firework Quest, NPC Dialogue, Big Map & Sports Car Easter Egg
+ * ============================================================================ */
+.quest-tracker {
+  position: fixed;
+  top: calc(max(10px, var(--sat)) + 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 23;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(14, 19, 32, 0.80);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 212, 118, 0.44);
+  color: #ffe8b0;
+  font-size: clamp(11.5px, 1.5vw, 13px);
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
+}
+.quest-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+.quest-badge.hidden,
+.firework-pill.hidden {
+  display: none !important;
+}
+.firework-pill {
+  background: linear-gradient(135deg, rgba(246, 176, 62, 0.34), rgba(235, 74, 96, 0.32));
+  border-color: rgba(255, 212, 118, 0.85);
+  color: #fff2c6;
+  font-weight: 700;
+}
+
+.npc-world-badge {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 21, 36, 0.86);
+  border: 1px solid rgba(255, 210, 108, 0.72);
+  color: #fff4d2;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 17;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.npc-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+}
+.npc-mark.exclaim {
+  background: #ffbe32;
+  color: #1a1204;
+  font-size: 13px;
+  font-weight: 900;
+  animation: pulseExclaim 1.1s infinite ease-in-out;
+}
+@keyframes pulseExclaim {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+}
+
+.action-float-btn {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(12px, var(--sab)) + 58px);
+  transform: translateX(-50%);
+  z-index: 31;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 214, 120, 0.85);
+  background: rgba(18, 25, 42, 0.90);
+  backdrop-filter: blur(12px);
+  color: #fff4d2;
+  font-size: clamp(13px, 1.8vw, 14.5px);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.52);
+}
+.action-float-btn.car-btn {
+  border-color: rgba(255, 96, 96, 0.85);
+  background: rgba(46, 14, 20, 0.90);
+}
+.action-float-btn.hidden {
+  display: none !important;
+}
+
+.car-drive-hud {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(12px, var(--sab)) + 56px);
+  transform: translateX(-50%);
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(14, 18, 30, 0.88);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 118, 118, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.car-drive-hud.hidden { display: none !important; }
+.car-speed {
+  font-family: Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffcf70;
+  min-width: 64px;
+  text-align: center;
+}
+.car-hud-btn {
+  min-height: 38px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #eef3fc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.car-hud-btn.danger {
+  border-color: rgba(255, 110, 110, 0.6);
+  background: rgba(235, 65, 65, 0.25);
+  color: #ffd8d8;
+}
+
+/* Bottom NPC Dialogue Box (clear of left joystick on mobile) */
+.npc-dialogue {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(14px, var(--sab)) + 62px);
+  transform: translateX(-50%);
+  z-index: 44;
+  width: min(500px, calc(100vw - 24px - var(--sal) - var(--sar)));
+  background: rgba(12, 17, 30, 0.95);
+  backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 212, 118, 0.45);
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+}
+.npc-dialogue.hidden { display: none !important; }
+.dlg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dlg-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 212, 118, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+}
+.dlg-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffe3a6;
+}
+.dlg-text {
+  font-size: clamp(13px, 1.8vw, 14.5px);
+  line-height: 1.65;
+  color: #edf2fc;
+  margin-bottom: 12px;
+}
+.dlg-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dlg-choice-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6ecf8;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dlg-choice-btn.primary {
+  border-color: #ffd574;
+  background: linear-gradient(135deg, #f6c465, #e69d3b);
+  color: #1a1408;
+  font-weight: 700;
+}
+
+/* Expandable Big Map Modal */
+.bigmap-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 8, 16, 0.72);
+  backdrop-filter: blur(8px);
+}
+.bigmap-modal.hidden { display: none !important; }
+.bigmap-card {
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(var(--app-h) - 32px);
+  background: rgba(12, 17, 29, 0.96);
+  border: 1px solid rgba(255, 212, 118, 0.36);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bigmap-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: clamp(12.5px, 1.8vw, 14px);
+  font-weight: 700;
+  color: #ffe3a6;
+}
+#bigmap-canvas {
+  width: 100%;
+  height: auto;
+  max-height: calc(var(--app-h) - 104px);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+/* Shard pickup flying star animation to top quest counter */
+.shard-fly-star {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  font-size: 28px;
+  z-index: 50;
+  pointer-events: none;
+  animation: flyToQuest 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+@keyframes flyToQuest {
+  0% { transform: translate(-50%, -50%) scale(1.4); opacity: 1; }
+  100% { transform: translate(-50%, -44vh) scale(0.5); opacity: 0; }
+}
+
+/* Keep Dialogue Box & Car Drive HUD cleanly above Touch Joystick on narrow portrait phones */
+@media (max-width: 600px) {
+  .npc-dialogue,
+  .car-drive-hud {
+    bottom: calc(max(14px, var(--sab)) + 124px);
+  }
+}

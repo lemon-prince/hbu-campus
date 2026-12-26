@@ -3,6 +3,9 @@ import { GLTFLoader } from './lib/GLTFLoader.js';
 import { DRACOLoader } from './lib/DRACOLoader.js';
 import { AUDIO_CONFIG } from './config.js';
 import { CampusMessageBoard } from './messageBoard.js';
+import { GrandFireworkShow } from './fireworks.js';
+import { CampusQuestSystem } from './questSystem.js';
+import { HiddenSportsCar } from './sportsCar.js';
 
 // ============================================================================
 // Hebei University Qiyilu New Campus — 3rd-Person Semi-Realistic 3D Web Tour
@@ -316,6 +319,7 @@ function closeAllPanels(except = null) {
     ['menu', document.getElementById('panel-menu'), document.getElementById('btn-menu')],
     ['help', document.getElementById('controls-card'), null],
     ['teleport', document.getElementById('teleport-popover'), document.getElementById('btn-teleport-toggle')],
+    ['bigmap', document.getElementById('bigmap-modal'), null],
   ];
   for (const [id, el, btn] of panels) {
     if (id === except) continue;
@@ -327,6 +331,9 @@ function closeAllPanels(except = null) {
   }
   if (except !== 'msg' && messageBoard.isOpen) {
     messageBoard.close();
+  }
+  if (except !== 'dialogue' && questSystem && questSystem.dialogueOpen) {
+    questSystem.closeDialogue();
   }
 }
 
@@ -401,8 +408,30 @@ window.addEventListener('keydown', (e) => {
   if (messageBoard.isTyping()) return;
   keys[e.code] = true;
   if (e.code === 'KeyE' && !e.repeat && !isFreeFly) {
-    if (!messageBoard.isOpen) closeAllPanels('msg');
-    messageBoard.toggleNearby();
+    if (questSystem && questSystem.nearbyNpc && !(sportsCar && sportsCar.driving)) {
+      closeAllPanels('dialogue');
+      questSystem.openDialogue(questSystem.nearbyNpc);
+    } else {
+      if (!messageBoard.isOpen) closeAllPanels('msg');
+      messageBoard.toggleNearby();
+    }
+  }
+  if (e.code === 'KeyF' && !e.repeat && sportsCar) {
+    if (sportsCar.driving) {
+      const exitP = sportsCar.exitCar();
+      if (exitP) {
+        player.pos.copy(exitP);
+        player.groundY = exitP.y;
+        rig.group.visible = true;
+      }
+    } else if (sportsCar.loaded && Math.hypot(player.pos.x - sportsCar.pos.x, player.pos.z - sportsCar.pos.z) <= 5.2) {
+      clearEmote();
+      if (isScooter) toggleScooter();
+      if (sportsCar.enterCar()) rig.group.visible = false;
+    }
+  }
+  if (e.code === 'KeyK' && !e.repeat && sportsCar && sportsCar.driving) {
+    sportsCar.honk();
   }
   if (e.code === 'Digit1' && !e.repeat) triggerEmote('dance');
   if (e.code === 'Digit3' && !e.repeat) triggerEmote('laugh');
@@ -548,6 +577,74 @@ dracoLoader.setDecoderPath('./lib/draco/');
 gltfLoader.setDRACOLoader(dracoLoader);
 const texLoader = new THREE.TextureLoader();
 
+// --- Firework Show, Treasure-Map Quest System & Hidden Sports Car Easter Egg ---
+const fireworkShow = new GrandFireworkShow(scene);
+let fireworkRestoreDay = false;
+let fireworkLaunchSpot = new THREE.Vector3();
+
+const sportsCar = new HiddenSportsCar({
+  scene,
+  gltfLoader,
+  sampleGround: (x, z, ry) => sampleWalkableHeight(x, z, ry),
+  resolveCollisions: (pos, prev, r, blockWater) => resolveHorizontalCollisions(pos, prev, r, blockWater),
+  showToast: (m) => showEmoteToast(m),
+  isDuskFn: () => isDusk,
+});
+
+// Hook car enter/exit UI buttons to sync Naiwa visibility
+const _origEnterCar = sportsCar.enterCar.bind(sportsCar);
+sportsCar.enterCar = () => {
+  clearEmote();
+  if (isScooter) toggleScooter();
+  const ok = _origEnterCar();
+  if (ok) rig.group.visible = false;
+  return ok;
+};
+const _origExitCar = sportsCar.exitCar.bind(sportsCar);
+sportsCar.exitCar = () => {
+  const exitP = _origExitCar();
+  if (exitP) {
+    player.pos.copy(exitP);
+    player.groundY = exitP.y;
+    rig.group.visible = true;
+  }
+  return exitP;
+};
+
+const questSystem = new CampusQuestSystem({
+  scene,
+  gltfLoader,
+  sampleGround: (x, z, ry) => sampleWalkableHeight(x, z, ry),
+  showToast: (m) => showEmoteToast(m),
+  isDrivingCar: () => sportsCar.driving,
+  onLaunchFirework: (pos, onDone) => {
+    if (fireworkShow.active) return;
+    if (sportsCar.driving) sportsCar.exitCar();
+    clearEmote();
+    // Place launch spot 6m ahead of Naiwa & step Naiwa back 3.5m cleanly!
+    const fwdX = Math.sin(player.yaw);
+    const fwdZ = Math.cos(player.yaw);
+    fireworkLaunchSpot.set(pos.x + fwdX * 6.0, pos.y, pos.z + fwdZ * 6.0);
+    player.pos.x -= fwdX * 3.5;
+    player.pos.z -= fwdZ * 3.5;
+    // Auto-switch Daytime -> Dusk/Night for dramatic sky, then restore afterward!
+    fireworkRestoreDay = !isDusk;
+    if (!isDusk) {
+      isDusk = true;
+      applyAtmosphereMode();
+    }
+    showEmoteToast('🎆 全校最大跨年烟花已点燃，请仰望夜空！');
+    fireworkShow.start(fireworkLaunchSpot, qualityTier, () => {
+      if (fireworkRestoreDay) {
+        isDusk = false;
+        applyAtmosphereMode();
+        fireworkRestoreDay = false;
+      }
+      if (onDone) onDone();
+    });
+  },
+});
+
 function setProgress(pct, msg) {
   const p = Math.max(0, Math.min(100, Math.round(pct)));
   progressFill.style.width = `${p}%`;
@@ -673,6 +770,7 @@ async function initWorld() {
         await buildAllV5Instances(instBundle);
         spawnCampusVehicles(window.__userVehicles);
         await spawnCampusFineProps();
+        await questSystem.initModels();
         if (!isHighQuality) applyQualityTier();
       } catch (bgErr) {
         console.warn('Background chunk load warning:', bgErr);
@@ -1308,7 +1406,23 @@ function toggleScooter() {
 
 function toggleCameraMode() {
   isFreeFly = !isFreeFly;
-  if (isFreeFly) {
+  if (sportsCar.driving) {
+    // Hidden Sports Car Arcade Driving Mode!
+    sportsCar.update(dt, player.pos, inFwd, inSide, Boolean(keys['Space']));
+    player.pos.copy(sportsCar.pos);
+    player.yaw = sportsCar.yaw;
+    player.speed = Math.abs(sportsCar.speed);
+    blobShadow.visible = false;
+
+    const chaseDist = 8.4;
+    const backX = sportsCar.pos.x - Math.sin(sportsCar.yaw) * chaseDist;
+    const backZ = sportsCar.pos.z - Math.cos(sportsCar.yaw) * chaseDist;
+    camera.position.lerp(new THREE.Vector3(backX, sportsCar.pos.y + 3.2, backZ), Math.min(1, dt * 6.5));
+    camCtrl.smoothLook.lerp(new THREE.Vector3(sportsCar.pos.x, sportsCar.pos.y + 1.35, sportsCar.pos.z), Math.min(1, dt * 10));
+    camera.lookAt(camCtrl.smoothLook);
+    sunLight.target.position.copy(sportsCar.pos);
+    sunLight.position.copy(sportsCar.pos).add(isDusk ? new THREE.Vector3(-95, 78, 88) : new THREE.Vector3(-70, 145, 95));
+  } else if (isFreeFly) {
     camCtrl.freePos.copy(camera.position);
     camCtrl.freePos.y = Math.max(camCtrl.freePos.y, player.pos.y + 28);
   }
@@ -1370,13 +1484,17 @@ const horizRay = new THREE.Raycaster();
 const horizOrigin = new THREE.Vector3();
 const horizDir = new THREE.Vector3();
 
-function resolveHorizontalCollisions(pos, prevPos, radius) {
-  if (!campusData) return;
+function resolveHorizontalCollisions(pos, prevPos, radius, blockAllWater = false) {
+  if (!campusData) return false;
+  let wasBlocked = false;
 
   // Keep within campus outer perimeter smoothly
   const b = campusData.bounds;
-  pos.x = Math.max(b.minX, Math.min(b.maxX, pos.x));
-  pos.z = Math.max(b.minZ, Math.min(b.maxZ, pos.z));
+  const cxClamped = Math.max(b.minX, Math.min(b.maxX, pos.x));
+  const czClamped = Math.max(b.minZ, Math.min(b.maxZ, pos.z));
+  if (cxClamped !== pos.x || czClamped !== pos.z) wasBlocked = true;
+  pos.x = cxClamped;
+  pos.z = czClamped;
 
   const pFoot = pos.y + 0.32;
   const pHead = pos.y + 1.72;
@@ -1400,6 +1518,7 @@ function resolveHorizontalCollisions(pos, prevPos, radius) {
         const ex = hw + radius;
         const ez = hd + radius;
         if (Math.abs(u) < ex && Math.abs(v) < ez) {
+          wasBlocked = true;
           if (ex - Math.abs(u) < ez - Math.abs(v)) u = u >= 0 ? ex : -ex;
           else v = v >= 0 ? ez : -ez;
           pos.x = cx + (u * c - v * s);
@@ -1423,6 +1542,7 @@ function resolveHorizontalCollisions(pos, prevPos, radius) {
         const minDist = ir + radius;
         const d2 = dx * dx + dz * dz;
         if (d2 < minDist * minDist && d2 > 1e-6) {
+          wasBlocked = true;
           const d = Math.sqrt(d2);
           const push = (minDist - d) / d;
           pos.x += dx * push;
@@ -1443,25 +1563,26 @@ function resolveHorizontalCollisions(pos, prevPos, radius) {
     horizRay.far = moveLen + radius + 0.12;
     const hits = horizRay.intersectObjects(solidMeshes, false);
     if (hits.length > 0 && hits[0].distance < moveLen + radius) {
+      wasBlocked = true;
       const safeDist = Math.max(0, hits[0].distance - radius - 0.04);
       pos.x = prevPos.x + horizDir.x * safeDist;
       pos.z = prevPos.z + horizDir.z * safeDist;
     }
   }
 
-  // Exact Curved 3D Lake Shoreline Protection (Kunyu Lake allows entering & auto-swimming!)
+  // Exact Curved 3D Lake Shoreline Protection (Kunyu Lake allows walking/swimming, but ALWAYS blocks cars!)
   const surf = sampleSurfaceInfo(pos.x, pos.z, pos.y);
   const inKunyuLakeArea = pos.x > 255 && pos.x < 430 && pos.z > -335 && pos.z < -45;
-  if (surf.isWater && !inKunyuLakeArea) {
-    // Look 0.55m ahead along movement direction so tiny 5-20cm seams between plaza and bridge deck never trap the player!
+  if (surf.isWater && (blockAllWater || !inKunyuLakeArea)) {
     let bridgeAhead = false;
-    if (moveLen > 0.002) {
+    if (!blockAllWater && moveLen > 0.002) {
       const aheadSurf = sampleSurfaceInfo(pos.x + (moveDx / moveLen) * 0.55, pos.z + (moveDz / moveLen) * 0.55, pos.y);
       if (!aheadSurf.isWater && aheadSurf.y > 0.55) {
         bridgeAhead = true;
       }
     }
     if (!bridgeAhead) {
+      wasBlocked = true;
       const tryX = sampleSurfaceInfo(pos.x, prevPos.z, pos.y);
       const tryZ = sampleSurfaceInfo(prevPos.x, pos.z, pos.y);
       if (!tryX.isWater) {
@@ -1474,6 +1595,7 @@ function resolveHorizontalCollisions(pos, prevPos, radius) {
       }
     }
   }
+  return wasBlocked;
 }
 
 // --- 奶娃真实骨骼动画驱动（idle / walk / run / bike）+ 自行车车轮精确转动 ---
@@ -1644,31 +1766,49 @@ function buildUIAndMarkers() {
   }
   messageBoard.mountWorldPins(markersWrap);
 
-  // Click on Radar Minimap to teleport to nearest landmark or spot!
+  // Click on Top-Left Minimap to expand Big Map (showing full campus & ? shard markers!)
   const mmCanvas = document.getElementById('minimap-canvas');
-  mmCanvas.addEventListener('click', (e) => {
-    const rect = mmCanvas.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width;
-    const ny = (e.clientY - rect.top) / rect.height;
-    const b = campusData.bounds;
-    const wx = b.minX + nx * (b.maxX - b.minX);
-    const wz = b.minZ + ny * (b.maxZ - b.minZ);
-    // Find nearest landmark within 130m, else direct safe ground teleport
-    let bestLm = null;
-    let bestD = 135;
-    for (const lm of campusData.landmarks) {
-      const d = Math.hypot(lm.tx - wx, lm.tz - wz);
-      if (d < bestD) { bestD = d; bestLm = lm; }
-    }
-    if (bestLm) {
-      teleportToLandmark(bestLm, true);
-    } else {
-      player.pos.set(wx, 1.5, wz);
-      player.groundY = sampleWalkableHeight(wx, wz, 4.0);
-      player.pos.y = player.groundY;
-      player.velY = 0;
-    }
-  });
+  const bigModal = document.getElementById('bigmap-modal');
+  const bigCanvas = document.getElementById('bigmap-canvas');
+  const btnBigClose = document.getElementById('btn-bigmap-close');
+  if (mmCanvas && bigModal) {
+    mmCanvas.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePanel('bigmap', bigModal, null);
+    });
+  }
+  if (btnBigClose) btnBigClose.addEventListener('click', (e) => { e.stopPropagation(); closeAllPanels(); });
+  if (bigModal) {
+    bigModal.addEventListener('click', (e) => {
+      if (e.target === bigModal) closeAllPanels();
+    });
+  }
+  if (bigCanvas) {
+    bigCanvas.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = bigCanvas.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width;
+      const ny = (e.clientY - rect.top) / rect.height;
+      const b = campusData.bounds;
+      const wx = b.minX + nx * (b.maxX - b.minX);
+      const wz = b.minZ + ny * (b.maxZ - b.minZ);
+      let bestLm = null;
+      let bestD = 120;
+      for (const lm of campusData.landmarks) {
+        const d = Math.hypot(lm.tx - wx, lm.tz - wz);
+        if (d < bestD) { bestD = d; bestLm = lm; }
+      }
+      if (bestLm) {
+        teleportToLandmark(bestLm, true);
+      } else {
+        player.pos.set(wx, 1.5, wz);
+        player.groundY = sampleWalkableHeight(wx, wz, 4.0);
+        player.pos.y = player.groundY;
+        player.velY = 0;
+      }
+      closeAllPanels();
+    });
+  }
 }
 
 function teleportToLandmark(lm, showIntro = true) {
@@ -1755,91 +1895,96 @@ function updateProximityAndMarkers() {
   document.getElementById('hud-coords').textContent = `${Math.round(player.pos.x)}, ${Math.round(-player.pos.z)}`;
 }
 
-// --- Real-Time Campus Radar Minimap ---
+// --- Real-Time Campus Radar Minimap & Expandable Big Map ---
 const mmCanvas = document.getElementById('minimap-canvas');
 const mmCtx = mmCanvas.getContext('2d');
+const bigMapModal = document.getElementById('bigmap-modal');
+const bigMapCanvas = document.getElementById('bigmap-canvas');
+const bigMapCtx = bigMapCanvas ? bigMapCanvas.getContext('2d') : null;
 
-function drawMinimap() {
+function renderMapToCanvas(ctx, W, H, isBig) {
   if (!campusData) return;
-  const W = mmCanvas.width;
-  const H = mmCanvas.height;
   const b = campusData.bounds;
   const toX = (wx) => ((wx - b.minX) / (b.maxX - b.minX)) * W;
   const toY = (wz) => ((wz - b.minZ) / (b.maxZ - b.minZ)) * H;
 
-  mmCtx.clearRect(0, 0, W, H);
-  mmCtx.fillStyle = isDusk ? '#121826' : '#dce6dc';
-  mmCtx.fillRect(0, 0, W, H);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = isDusk ? '#121826' : '#dce6dc';
+  ctx.fillRect(0, 0, W, H);
 
-  // Water zones (Kunyu Lake & Library Lake)
-  mmCtx.fillStyle = isDusk ? '#1c4e66' : '#4fa3d1';
+  ctx.fillStyle = isDusk ? '#1c4e66' : '#4fa3d1';
   for (const wz of campusData.waterZones) {
-    mmCtx.save();
-    mmCtx.translate(toX(wz.cx), toY(wz.cz));
-    mmCtx.rotate(-wz.yaw);
+    ctx.save();
+    ctx.translate(toX(wz.cx), toY(wz.cz));
+    ctx.rotate(-wz.yaw);
     const rw = (wz.hw * 2 / (b.maxX - b.minX)) * W;
     const rh = (wz.hd * 2 / (b.maxZ - b.minZ)) * H;
-    mmCtx.fillRect(-rw / 2, -rh / 2, rw, rh);
-    mmCtx.restore();
+    ctx.fillRect(-rw / 2, -rh / 2, rw, rh);
+    ctx.restore();
   }
 
-  // Building footprints from OBB or V5 AABB colliders
-  mmCtx.fillStyle = isDusk ? 'rgba(214, 128, 96, 0.58)' : 'rgba(182, 82, 56, 0.68)';
+  ctx.fillStyle = isDusk ? 'rgba(214, 128, 96, 0.58)' : 'rgba(182, 82, 56, 0.68)';
   if (campusData.collidersOBB) {
     for (const obb of campusData.collidersOBB) {
       const [cx, cz, hw, hd, yaw] = obb;
       if (hw < 2.6 && hd < 2.6) continue;
       const rw = Math.max(1.5, (hw * 2 / (b.maxX - b.minX)) * W);
       const rh = Math.max(1.5, (hd * 2 / (b.maxZ - b.minZ)) * H);
-      mmCtx.save();
-      mmCtx.translate(toX(cx), toY(cz));
-      mmCtx.rotate(-yaw);
-      mmCtx.fillRect(-rw / 2, -rh / 2, rw, rh);
-      mmCtx.restore();
-    }
-  } else if (campusData.colliders) {
-    for (const box of campusData.colliders) {
-      const [x0, x1, z0, z1] = box;
-      const rx = toX(x0), ry = toY(z0);
-      const rw = Math.max(1.5, toX(x1) - rx);
-      const rh = Math.max(1.5, toY(z1) - ry);
-      mmCtx.fillRect(rx, ry, rw, rh);
+      ctx.save();
+      ctx.translate(toX(cx), toY(cz));
+      ctx.rotate(-yaw);
+      ctx.fillRect(-rw / 2, -rh / 2, rw, rh);
+      ctx.restore();
     }
   }
 
-  // 10 Landmark Gold Dots
   for (const lm of campusData.landmarks) {
     const lx = toX(lm.tx);
     const ly = toY(lm.tz);
-    mmCtx.fillStyle = '#ffd26e';
-    mmCtx.beginPath();
-    mmCtx.arc(lx, ly, 2.6, 0, Math.PI * 2);
-    mmCtx.fill();
+    ctx.fillStyle = '#ffd26e';
+    ctx.beginPath();
+    ctx.arc(lx, ly, isBig ? 4.2 : 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    if (isBig) {
+      ctx.fillStyle = '#eef3fc';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(lm.cn, lx + 7, ly + 4);
+    }
   }
 
-  // Player Position + Camera View Cone
+  // Quest ? shard markers / ★ Senior marker (NEVER shows hidden sports car!)
+  if (questSystem) questSystem.drawMapMarkers(ctx, toX, toY, isBig);
+
   const px = toX(isFreeFly ? camCtrl.freePos.x : player.pos.x);
   const py = toY(isFreeFly ? camCtrl.freePos.z : player.pos.z);
   const lookAngle = Math.atan2(-Math.sin(camCtrl.yaw), -Math.cos(camCtrl.yaw));
 
-  mmCtx.save();
-  mmCtx.translate(px, py);
-  mmCtx.rotate(lookAngle - Math.PI / 2);
-  mmCtx.fillStyle = 'rgba(102, 224, 255, 0.26)';
-  mmCtx.beginPath();
-  mmCtx.moveTo(0, 0);
-  mmCtx.arc(0, 0, 18, -0.45, 0.45);
-  mmCtx.closePath();
-  mmCtx.fill();
-  mmCtx.restore();
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(lookAngle - Math.PI / 2);
+  ctx.fillStyle = 'rgba(102, 224, 255, 0.26)';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, isBig ? 34 : 18, -0.45, 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 
-  mmCtx.fillStyle = '#4ef2ff';
-  mmCtx.strokeStyle = '#ffffff';
-  mmCtx.lineWidth = 1.5;
-  mmCtx.beginPath();
-  mmCtx.arc(px, py, 4.0, 0, Math.PI * 2);
-  mmCtx.fill();
-  mmCtx.stroke();
+  ctx.fillStyle = '#4ef2ff';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = isBig ? 2.2 : 1.5;
+  ctx.beginPath();
+  ctx.arc(px, py, isBig ? 6.5 : 4.0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawMinimap() {
+  if (!campusData) return;
+  renderMapToCanvas(mmCtx, mmCanvas.width, mmCanvas.height, false);
+  if (bigMapModal && !bigMapModal.classList.contains('hidden') && bigMapCtx) {
+    renderMapToCanvas(bigMapCtx, bigMapCanvas.width, bigMapCanvas.height, true);
+  }
 }
 
 // --- Main Physics, Camera & Render Loop ---
@@ -1871,7 +2016,23 @@ function updateLoop() {
   camForward.set(-Math.sin(camCtrl.yaw), 0, -Math.cos(camCtrl.yaw)).normalize();
   camRight.set(Math.cos(camCtrl.yaw), 0, -Math.sin(camCtrl.yaw)).normalize();
 
-  if (isFreeFly) {
+  if (sportsCar.driving) {
+    // Hidden Sports Car Arcade Driving Mode!
+    sportsCar.update(dt, player.pos, inFwd, inSide, Boolean(keys['Space']));
+    player.pos.copy(sportsCar.pos);
+    player.yaw = sportsCar.yaw;
+    player.speed = Math.abs(sportsCar.speed);
+    blobShadow.visible = false;
+
+    const chaseDist = 8.4;
+    const backX = sportsCar.pos.x - Math.sin(sportsCar.yaw) * chaseDist;
+    const backZ = sportsCar.pos.z - Math.cos(sportsCar.yaw) * chaseDist;
+    camera.position.lerp(new THREE.Vector3(backX, sportsCar.pos.y + 3.2, backZ), Math.min(1, dt * 6.5));
+    camCtrl.smoothLook.lerp(new THREE.Vector3(sportsCar.pos.x, sportsCar.pos.y + 1.35, sportsCar.pos.z), Math.min(1, dt * 10));
+    camera.lookAt(camCtrl.smoothLook);
+    sunLight.target.position.copy(sportsCar.pos);
+    sunLight.position.copy(sportsCar.pos).add(isDusk ? new THREE.Vector3(-95, 78, 88) : new THREE.Vector3(-70, 145, 95));
+  } else if (isFreeFly) {
     // Free-Fly Aerial Overview Mode
     const flySpd = (keys['ShiftLeft'] || keys['ShiftRight']) ? 95.0 : 42.0;
     const look3D = new THREE.Vector3(
@@ -1955,6 +2116,7 @@ function updateLoop() {
       }
     }
 
+    blobShadow.visible = true;
     // Update character transform & blob shadow
     rig.group.position.copy(player.pos);
     rig.group.rotation.y = player.yaw;
@@ -1962,21 +2124,37 @@ function updateLoop() {
     const airScale = Math.max(0.45, 1.0 - (player.pos.y - player.groundY) * 0.25);
     blobShadow.scale.setScalar(isScooter ? 1.25 * airScale : airScale);
 
-    // Smooth 3rd-Person Follow Camera with Ground Clearance
-    camCtrl.dist = THREE.MathUtils.lerp(camCtrl.dist, camCtrl.targetDist, Math.min(1, dt * 10));
-    const headTarget = new THREE.Vector3(player.pos.x, player.pos.y + 1.48, player.pos.z);
-    camCtrl.smoothLook.lerp(headTarget, Math.min(1, dt * 16));
+    // Smooth 3rd-Person Follow Camera (or Sky-Tracking Camera during Grand Firework Show!)
+    if (fireworkShow.active) {
+      const skyTarget = new THREE.Vector3(fireworkLaunchSpot.x, fireworkLaunchSpot.y + 42.0, fireworkLaunchSpot.z);
+      camCtrl.smoothLook.lerp(skyTarget, Math.min(1, dt * 2.2));
+      const desiredCam = new THREE.Vector3(
+        player.pos.x - Math.sin(player.yaw) * 14.0,
+        player.pos.y + 4.5,
+        player.pos.z - Math.cos(player.yaw) * 14.0
+      );
+      camera.position.lerp(desiredCam, Math.min(1, dt * 2.8));
+      if (fireworkShow.shakeAmount > 0.005) {
+        camera.position.x += (Math.random() - 0.5) * fireworkShow.shakeAmount;
+        camera.position.y += (Math.random() - 0.5) * fireworkShow.shakeAmount;
+      }
+      camera.lookAt(camCtrl.smoothLook);
+    } else {
+      camCtrl.dist = THREE.MathUtils.lerp(camCtrl.dist, camCtrl.targetDist, Math.min(1, dt * 10));
+      const headTarget = new THREE.Vector3(player.pos.x, player.pos.y + 1.48, player.pos.z);
+      camCtrl.smoothLook.lerp(headTarget, Math.min(1, dt * 16));
 
-    const horizDist = camCtrl.dist * Math.cos(camCtrl.pitch);
-    const camX = camCtrl.smoothLook.x + Math.sin(camCtrl.yaw) * horizDist;
-    const camZ = camCtrl.smoothLook.z + Math.cos(camCtrl.yaw) * horizDist;
-    let camY = camCtrl.smoothLook.y + Math.sin(camCtrl.pitch) * camCtrl.dist;
+      const horizDist = camCtrl.dist * Math.cos(camCtrl.pitch);
+      const camX = camCtrl.smoothLook.x + Math.sin(camCtrl.yaw) * horizDist;
+      const camZ = camCtrl.smoothLook.z + Math.cos(camCtrl.yaw) * horizDist;
+      let camY = camCtrl.smoothLook.y + Math.sin(camCtrl.pitch) * camCtrl.dist;
 
-    const camFloor = sampleWalkableHeight(camX, camZ, player.pos.y + 1.0);
-    camY = Math.max(camFloor + 0.45, camY);
+      const camFloor = sampleWalkableHeight(camX, camZ, player.pos.y + 1.0);
+      camY = Math.max(camFloor + 0.45, camY);
 
-    camera.position.set(camX, camY, camZ);
-    camera.lookAt(camCtrl.smoothLook);
+      camera.position.set(camX, camY, camZ);
+      camera.lookAt(camCtrl.smoothLook);
+    }
 
     // Move shadow-casting directional sun target along with player for razor-sharp shadows everywhere on 1.3km campus!
     const sunOff = isDusk ? new THREE.Vector3(-95, 78, 88) : new THREE.Vector3(-70, 145, 95);
@@ -1996,6 +2174,12 @@ function updateLoop() {
       wm.material.roughness = 0.038 + Math.sin(elapsed * 1.6) * 0.01;
     }
   }
+
+  if (!sportsCar.driving) {
+    sportsCar.update(dt, player.pos, 0, 0, false);
+  }
+  fireworkShow.update(dt);
+  questSystem.update(dt, elapsed, player.pos, camera, _msgProjVec);
 
   updateProximityAndMarkers();
   messageBoard.updateWorldPins(camera, player.pos, _msgProjVec);
@@ -2039,7 +2223,7 @@ function syncViewportSize() {
   renderer.setSize(w, h);
 }
 
-window.__campusDebug = { triggerEmote, messageBoard, player, naiwaRig, camCtrl, closeAllPanels, syncViewportSize };
+window.__campusDebug = { triggerEmote, messageBoard, player, naiwaRig, camCtrl, closeAllPanels, syncViewportSize, questSystem, fireworkShow, sportsCar };
 
 window.addEventListener('resize', syncViewportSize);
 window.addEventListener('orientationchange', () => setTimeout(syncViewportSize, 120));
