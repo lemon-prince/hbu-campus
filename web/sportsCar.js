@@ -177,6 +177,12 @@ export class HiddenSportsCar {
     soundFX.playHorn();
   }
 
+  // Exact rotated OBB for rigid-body player-vs-car collision (hw=1.08m, hd=2.32m)
+  getOBB() {
+    if (!this.loaded) return null;
+    return { cx: this.pos.x, cz: this.pos.z, hw: 1.08, hd: 2.32, yaw: this.yaw };
+  }
+
   update(dt, playerPos, inputFwd, inputSteer, isBraking) {
     // Lazy-load ONLY once player comes near Library area (< 145m)!
     if (!this.loaded && !this.loading) {
@@ -224,10 +230,19 @@ export class HiddenSportsCar {
     this.pos.x += Math.sin(this.yaw) * this.speed * dt;
     this.pos.z += Math.cos(this.yaw) * this.speed * dt;
 
-    // Solid collision against buildings, trees, campus perimeter AND strict Kunyu Lake water block!
-    const blocked = this.resolveCollisions(this.pos, prevPos, 1.35, true);
-    if (blocked) {
-      this.speed *= -0.15; // Crisp stop on wall/tree/lake edge!
+    // Solid multi-point collision (front/rear bumper + center) against buildings, trees, lamps, Kunyu Lake & bounds!
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+    const blockedCenter = this.resolveCollisions(this.pos, prevPos, 1.35, true);
+    const frontTest = new THREE.Vector3(this.pos.x + sinY * 1.45, this.pos.y, this.pos.z + cosY * 1.45);
+    const prevFront = new THREE.Vector3(prevPos.x + sinY * 1.45, prevPos.y, prevPos.z + cosY * 1.45);
+    const blockedFront = this.resolveCollisions(frontTest, prevFront, 0.95, true);
+    if (blockedFront) {
+      this.pos.x += (frontTest.x - (this.pos.x + sinY * 1.45));
+      this.pos.z += (frontTest.z - (this.pos.z + cosY * 1.45));
+    }
+    if (blockedCenter || blockedFront) {
+      this.speed = 0; // Crisp solid stop on wall/tree/lake edge — zero penetration!
     }
 
     const gy = this.sampleGround(this.pos.x, this.pos.z, this.pos.y + 0.5);

@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="河大3D漫游" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <link rel="manifest" href="./manifest.webmanifest?v=18" />
+  <link rel="manifest" href="./manifest.webmanifest?v=19" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon-192.svg" />
   <link rel="apple-touch-icon" href="./assets/icon-192.svg" />
   <title>河北大学 · 七一路校区 3D 校园漫游</title>
-  <link rel="stylesheet" href="./style.css?v=18" />
+  <link rel="stylesheet" href="./style.css?v=21" />
 </head>
 <body>
   <div id="canvas-container"></div>
@@ -101,9 +101,21 @@
       <button id="btn-camera" type="button" class="popup-item-btn">
         <span>🎥 观察视角</span> <strong id="lbl-camera">第三人称</strong>
       </button>
-      <button id="btn-quality" type="button" class="popup-item-btn active">
-        <span>✨ 画质档位</span> <strong id="lbl-quality">高画质</strong>
-      </button>
+      <div class="quality-box">
+        <div class="quality-head">
+          <span>✨ 手动画质档位</span>
+          <strong id="lbl-quality">高画质</strong>
+        </div>
+        <div id="quality-tiers" class="quality-tiers">
+          <button type="button" class="q-tier-btn" data-tier="low">低</button>
+          <button type="button" class="q-tier-btn" data-tier="medium">中</button>
+          <button type="button" class="q-tier-btn" data-tier="high">高</button>
+          <button type="button" class="q-tier-btn" data-tier="ultra">极致</button>
+        </div>
+        <div id="perf-stats" class="perf-stats">检测中...</div>
+        <div id="gpu-info" class="gpu-info">GPU: 检测中...</div>
+        <div id="gpu-tip" class="gpu-tip hidden">💡 检测到核显：请在 Windows 设置 → 系统 → 屏幕 → 图形 中将浏览器设为「高性能」以启用独显</div>
+      </div>
       <button id="btn-fullscreen" type="button" class="popup-item-btn">
         <span>⛶ 全屏体验</span> <strong id="lbl-fullscreen">进入全屏</strong>
       </button>
@@ -258,6 +270,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=18"></script>
+  <script type="module" src="./app.js?v=21"></script>
 </body>
 </html>

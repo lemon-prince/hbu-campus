@@ -222,7 +222,7 @@ html, body {
 }
 .brand-sep { color: rgba(255, 206, 108, 0.5); }
 .brand-en { font-size: 10.5px; letter-spacing: 2px; color: #f4c66d; }
-@media (max-width: 1220px) {
+@media (max-width: 1380px) {
   #hud-top-center { display: none; }
 }
 
@@ -1202,4 +1202,78 @@ kbd {
   .car-drive-hud {
     bottom: calc(max(14px, var(--sab)) + 124px);
   }
+}
+
+/* Manual 4-Tier Quality Selector + Live FPS/DC + GPU Info + Firework Show Mode */
+.quality-box {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.quality-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: #eef3fc;
+}
+.quality-head strong {
+  color: #ffd886;
+  font-size: 12px;
+}
+.quality-tiers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.q-tier-btn {
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d7e0ef;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.q-tier-btn.active {
+  background: rgba(246, 196, 101, 0.28);
+  border-color: #ffd574;
+  color: #fff2cc;
+}
+.perf-stats,
+.gpu-info {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  color: #9cb2cf;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.gpu-tip {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #ffcf70;
+  background: rgba(255, 196, 78, 0.12);
+  border: 1px solid rgba(255, 196, 78, 0.35);
+  border-radius: 7px;
+  padding: 5px 7px;
+}
+.gpu-tip.hidden { display: none; }
+
+/* Firework Show Performance Mode: hide clutter so sky & fireworks take center stage */
+body.firework-show-mode #hud-top-left,
+body.firework-show-mode #hud-top-right,
+body.firework-show-mode #teleport-wrap,
+body.firework-show-mode #touch-joystick,
+body.firework-show-mode #touch-jump,
+body.firework-show-mode #world-markers,
+body.firework-show-mode #landmark-intro,
+body.firework-show-mode #msg-near-prompt {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.4s ease;
 }

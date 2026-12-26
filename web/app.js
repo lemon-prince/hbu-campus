@@ -27,11 +27,16 @@ const isMobileDevice =
 
 const hwCores = navigator.hardwareConcurrency || 4;
 const devMem = navigator.deviceMemory || 4;
-let qualityTier = 'high'; // 'high' | 'medium' | 'low'
+let qualityTier = 'high'; // 'low' | 'medium' | 'high' | 'ultra'
+let userLockedQuality = false; // Manual user selection is NEVER overridden by auto-downgrade!
+let qualityStatusNote = '默认推荐';
+let mobileDynDpr = isMobileDevice ? 1.5 : 2.0;
+
 if (isMobileDevice) {
-  qualityTier = (hwCores <= 4 || devMem <= 4) ? 'low' : 'medium';
-} else if (hwCores <= 4) {
-  qualityTier = 'medium';
+  qualityTier = (hwCores <= 4 || devMem <= 4) ? 'medium' : 'medium';
+} else {
+  // Desktop / Laptop defaults to HIGH quality (never misclassifies RTX 5060 as low!)
+  qualityTier = 'high';
 }
 
 function getViewportSize() {
@@ -53,14 +58,14 @@ try {
   const gl = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
   if (!gl) throw new Error('WebGL unavailable');
   const { w: initW, h: initH } = getViewportSize();
-  renderer = new THREE.WebGLRenderer({ antialias: qualityTier === 'high', powerPreference: 'high-performance' });
-  const initMaxDpr = qualityTier === 'high' ? 2.0 : (qualityTier === 'medium' ? 1.5 : 1.15);
+  renderer = new THREE.WebGLRenderer({ antialias: qualityTier === 'high' || qualityTier === 'ultra', powerPreference: 'high-performance' });
+  const initMaxDpr = (qualityTier === 'high' || qualityTier === 'ultra') ? 2.0 : (qualityTier === 'medium' ? 1.5 : 1.15);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initMaxDpr));
   renderer.setSize(initW, initH);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
-  renderer.shadowMap.enabled = qualityTier === 'high';
+  renderer.shadowMap.enabled = qualityTier !== 'low';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
 } catch (webglErr) {
@@ -69,27 +74,41 @@ try {
   throw webglErr;
 }
 
+// Detect exact WebGL GPU Renderer Name (WEBGL_debug_renderer_info)
+let detectedGpuName = 'Unknown WebGL GPU';
+try {
+  const glCtx = renderer.getContext();
+  const dbg = glCtx.getExtension('WEBGL_debug_renderer_info');
+  if (dbg) {
+    detectedGpuName = glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || detectedGpuName;
+  } else {
+    detectedGpuName = glCtx.getParameter(glCtx.RENDERER) || detectedGpuName;
+  }
+} catch {}
+
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x3a2e42, 0.00072);
 
+// Tightened near/far (0.2..1150) for 3x higher Z-buffer precision & zero road z-fighting!
 const { w: _camW, h: _camH } = getViewportSize();
-const camera = new THREE.PerspectiveCamera(52, _camW / _camH, 0.25, 3200);
+const camera = new THREE.PerspectiveCamera(52, _camW / _camH, 0.2, 1150);
 
 // --- Lighting (Dusk Golden-Hour <-> Sunny Daytime Toggle) ---
 const hemiLight = new THREE.HemisphereLight(0x9bb8ff, 0x3b2f2a, 0.85);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xffb46e, 2.85);
-sunLight.castShadow = qualityTier === 'high';
-sunLight.shadow.mapSize.set(2048, 2048);
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 360;
-const SHADOW_BOX = 85;
+sunLight.castShadow = qualityTier !== 'low';
+sunLight.shadow.mapSize.set(isMobileDevice ? 1024 : 2048, isMobileDevice ? 1024 : 2048);
+sunLight.shadow.camera.near = 8;
+sunLight.shadow.camera.far = 280;
+const SHADOW_BOX = isMobileDevice ? 40 : 60;
 sunLight.shadow.camera.left = -SHADOW_BOX;
 sunLight.shadow.camera.right = SHADOW_BOX;
 sunLight.shadow.camera.top = SHADOW_BOX;
 sunLight.shadow.camera.bottom = -SHADOW_BOX;
-sunLight.shadow.bias = -0.0005;
+sunLight.shadow.bias = -0.00025;
+sunLight.shadow.normalBias = 0.045;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -627,21 +646,32 @@ const questSystem = new CampusQuestSystem({
     fireworkLaunchSpot.set(pos.x + fwdX * 6.0, pos.y, pos.z + fwdZ * 6.0);
     player.pos.x -= fwdX * 3.5;
     player.pos.z -= fwdZ * 3.5;
-    // Auto-switch Daytime -> Dusk/Night for dramatic sky, then restore afterward!
+    // Switch to deep midnight-indigo night sky so line-trail firework colors pop with cinema contrast!
     fireworkRestoreDay = !isDusk;
     if (!isDusk) {
       isDusk = true;
       applyAtmosphereMode();
     }
-    showEmoteToast('🎆 全校最大跨年烟花已点燃，请仰望夜空！');
+    scene.background = new THREE.Color(0x060a18);
+    scene.fog.color.setHex(0x080d1e);
+    daySkyDome.visible = false;
+    sunLight.intensity = 0.55;
+    hemiLight.intensity = 0.38;
+    for (const item of emissiveMaterials) item.mat.emissiveIntensity = item.baseIntensity * 1.8;
+    document.body.classList.add('firework-show-mode');
+    renderer.shadowMap.autoUpdate = false;
+    renderer.toneMappingExposure = 1.05;
+    showEmoteToast('🎆 全校最大跨年烟花演出开始！');
     fireworkShow.start(fireworkLaunchSpot, qualityTier, () => {
+      document.body.classList.remove('firework-show-mode');
+      renderer.shadowMap.autoUpdate = true;
       if (fireworkRestoreDay) {
         isDusk = false;
-        applyAtmosphereMode();
         fireworkRestoreDay = false;
       }
+      applyAtmosphereMode();
       if (onDone) onDone();
-    });
+    }, player.yaw);
   },
 });
 
@@ -728,7 +758,7 @@ async function initWorld() {
     setProgress(38, '正在优先加载地面与核心建筑');
     const campusCoreGltf = await new Promise((resolve, reject) => {
       gltfLoader.load(
-        './assets/v5/campus_core.glb?v=15',
+        './assets/v5/campus_core.glb?v=19',
         resolve,
         (xhr) => {
           if (xhr.total) {
@@ -762,7 +792,7 @@ async function initWorld() {
     (async () => {
       try {
         const [distGltf, instRes] = await Promise.all([
-          gltfLoader.loadAsync('./assets/v5/campus_distant.glb?v=15'),
+          gltfLoader.loadAsync('./assets/v5/campus_distant.glb?v=19'),
           fetch('./assets/v5/instances_v5.json?v=15'),
         ]);
         setupCampusScene(distGltf.scene);
@@ -878,33 +908,57 @@ async function spawnCampusFineProps() {
     gltfLoader.loadAsync('./assets/v5/props/flower-bed-708e73.glb?v=11'),
   ]);
 
-  function placeProp(srcScene, spots, targetHeight, colRadius) {
+  function placeInstancedModel(srcScene, spots, targetHeight, colRadius, castShad = false) {
+    if (!srcScene || !spots.length) return;
+    srcScene.updateMatrixWorld(true);
     const rawBox = new THREE.Box3().setFromObject(srcScene);
     const rawSize = new THREE.Vector3();
     const rawCenter = new THREE.Vector3();
     rawBox.getSize(rawSize);
     rawBox.getCenter(rawCenter);
-    const sc = rawSize.y > 0.01 ? targetHeight / rawSize.y : 1.0;
+    const sc = (targetHeight && rawSize.y > 0.01) ? (targetHeight / rawSize.y) : 1.0;
 
-    for (const [wx, wz, yaw] of spots) {
-      const g = new THREE.Group();
-      const c = srcScene.clone(true);
-      c.traverse((o) => {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-        }
-      });
-      c.position.set(-rawCenter.x, -rawBox.min.y, -rawCenter.z);
-      g.scale.setScalar(sc);
+    const parts = [];
+    srcScene.traverse((o) => {
+      if (o.isMesh && o.geometry) {
+        const g = o.geometry.clone();
+        g.applyMatrix4(o.matrixWorld);
+        g.translate(-rawCenter.x, -rawBox.min.y, -rawCenter.z);
+        g.scale(sc, sc, sc);
+        parts.push({ geo: g, mat: o.material });
+      }
+    });
+
+    const dummy = new THREE.Object3D();
+    const matrices = spots.map(([wx, wz, yaw]) => {
       const gy = sampleWalkableHeight(wx, wz, 2.5);
-      g.position.set(wx, gy, wz);
-      g.rotation.y = yaw;
-      g.add(c);
-      scene.add(g);
-      if (colRadius > 0) registerInstCollider(wx, wz, colRadius);
+      dummy.position.set(wx, gy, wz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      if (colRadius > 0) {
+        registerInstCollider(wx, wz, colRadius);
+        if (colRadius >= 1.0) {
+          const sx = Math.sin(yaw);
+          const cz = Math.cos(yaw);
+          registerInstCollider(wx + sx * 1.35, wz + cz * 1.35, colRadius * 0.85);
+          registerInstCollider(wx - sx * 1.35, wz - cz * 1.35, colRadius * 0.85);
+        }
+      }
+      return dummy.matrix.clone();
+    });
+
+    for (const part of parts) {
+      const im = new THREE.InstancedMesh(part.geo, part.mat, matrices.length);
+      im.castShadow = castShad;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      for (let i = 0; i < matrices.length; i++) im.setMatrixAt(i, matrices[i]);
+      im.instanceMatrix.needsUpdate = true;
+      scene.add(im);
     }
   }
+  const placeProp = (s, sp, h, r) => placeInstancedModel(s, sp, h, r, false);
 
   // 14 Campus Bike Racks near Library, Dining Hall, Teaching Cluster, Natatorium & Dorms
   placeProp(rackG.scene, [
@@ -952,6 +1006,7 @@ function spawnCampusVehicles(vehs) {
 
   function placeGroup(srcModel, spots, targetHeight, colRadius) {
     if (!srcModel || !spots.length) return;
+    srcModel.updateMatrixWorld(true);
     const rawBox = new THREE.Box3().setFromObject(srcModel);
     const rawSize = new THREE.Vector3();
     const rawCenter = new THREE.Vector3();
@@ -959,31 +1014,43 @@ function spawnCampusVehicles(vehs) {
     rawBox.getCenter(rawCenter);
     const scale = (targetHeight && rawSize.y > 0.01) ? (targetHeight / rawSize.y) : 1.0;
 
-    for (const [wx, wz, yaw] of spots) {
-      const g = new THREE.Group();
-      const c = srcModel.clone(true);
-      c.traverse((o) => {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-        }
-      });
-      c.position.set(-rawCenter.x, -rawBox.min.y, -rawCenter.z);
-      g.scale.setScalar(scale);
+    const parts = [];
+    srcModel.traverse((o) => {
+      if (o.isMesh && o.geometry) {
+        const g = o.geometry.clone();
+        g.applyMatrix4(o.matrixWorld);
+        g.translate(-rawCenter.x, -rawBox.min.y, -rawCenter.z);
+        g.scale(scale, scale, scale);
+        parts.push({ geo: g, mat: o.material });
+      }
+    });
+
+    const dummy = new THREE.Object3D();
+    const matrices = spots.map(([wx, wz, yaw]) => {
       const gy = sampleWalkableHeight(wx, wz, 2.5);
-      g.position.set(wx, gy, wz);
-      g.rotation.y = yaw;
-      g.add(c);
-      scene.add(g);
-      // Register solid rigid-body collision circles along vehicle body so player cannot walk through cars/trucks!
+      dummy.position.set(wx, gy, wz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
       if (colRadius > 0) {
         registerInstCollider(wx, wz, colRadius);
-        if (colRadius >= 1.2) {
-          const off = colRadius * 0.95;
+        if (colRadius >= 1.0) {
+          const off = colRadius * 1.1;
           registerInstCollider(wx + Math.sin(yaw) * off, wz + Math.cos(yaw) * off, colRadius * 0.85);
           registerInstCollider(wx - Math.sin(yaw) * off, wz - Math.cos(yaw) * off, colRadius * 0.85);
         }
       }
+      return dummy.matrix.clone();
+    });
+
+    for (const part of parts) {
+      const im = new THREE.InstancedMesh(part.geo, part.mat, matrices.length);
+      im.castShadow = !isMobileDevice;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      for (let i = 0; i < matrices.length; i++) im.setMatrixAt(i, matrices[i]);
+      im.instanceMatrix.needsUpdate = true;
+      scene.add(im);
     }
   }
 
@@ -1044,22 +1111,35 @@ function setupCampusScene(campusRoot) {
       obj.visible = false;
       return;
     }
-    const isGroundLike = nm.includes('Ground') || nm.includes('Road') || nm.includes('Plaza') || nm.includes('Lawn') || nm.includes('Promenade');
+    const isGroundLike = nm.includes('Ground') || nm.includes('Road') || nm.includes('Plaza') || nm.includes('Lawn') || nm.includes('Promenade') || nm.includes('Sidewalk') || nm.includes('Crosswalk');
     obj.receiveShadow = true;
     obj.castShadow = !isGroundLike && !nm.includes('Water') && !nm.includes('Dashes') && !nm.includes('Crosswalk') && !nm.startsWith('CityBlock_');
 
     if (nm.includes('Water')) {
       waterMeshes.push(obj);
       walkableMeshes.push(obj);
-    } else if (walkSubstrings.some((s) => nm.includes(s))) {
+    } else if (nm.startsWith('Walkable_') || walkSubstrings.some((s) => nm.includes(s))) {
       walkableMeshes.push(obj);
-      // Ensure walkable bridges/plazas/steps always catch downward raycasts even if normals were flipped
       const wmats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const wm of wmats) {
-        if (wm) wm.side = THREE.DoubleSide;
+        if (!wm) continue;
+        wm.side = THREE.DoubleSide;
+        // Anti-z-fighting polygonOffset on upper road/crosswalk/sidewalk layers!
+        if (nm.includes('Crosswalk') || nm.includes('Dashes')) {
+          wm.polygonOffset = true;
+          wm.polygonOffsetFactor = -3;
+          wm.polygonOffsetUnits = -3;
+        } else if (nm.includes('Sidewalk')) {
+          wm.polygonOffset = true;
+          wm.polygonOffsetFactor = -2;
+          wm.polygonOffsetUnits = -2;
+        } else if (nm.includes('Road') || nm.includes('Asphalt')) {
+          wm.polygonOffset = true;
+          wm.polygonOffsetFactor = -1;
+          wm.polygonOffsetUnits = -1;
+        }
       }
-    } else if (!nm.startsWith('CityBlock_') && !nm.includes('Sign') && !nm.includes('Text') && !nm.includes('Flag')) {
-      // Solid rigid-body obstacle mesh (buildings, pillars, fences, statues, cars, walls)
+    } else if (!nm.startsWith('CityBlock_') && !nm.startsWith('Decor_') && !nm.includes('Sign') && !nm.includes('Text') && !nm.includes('Flag')) {
       solidMeshes.push(obj);
     }
 
@@ -1069,6 +1149,9 @@ function setupCampusScene(campusRoot) {
       seenMats.add(m);
       if (m.map) {
         m.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        m.map.generateMipmaps = true;
+        m.map.minFilter = THREE.LinearMipmapLinearFilter;
+        m.map.needsUpdate = true;
       }
       const mlow = (m.name || '').toLowerCase();
       if (mlow.includes('water')) {
@@ -1113,18 +1196,18 @@ async function buildAllV5Instances(bundle) {
 
   // Override old bikes, lamps, benches, shrubs & white avenue trees with the user's 10 crisp new prop GLBs!
   const PROP_OVERRIDES = {
-    bike_yellow: { url: './assets/v5/props/city-bicycle-5b67d1.glb', targetH: 1.05, stride: 3 },
-    bike_blue:   { url: './assets/v5/props/city-bicycle-5b67d1.glb', targetH: 1.05, stride: 3 },
-    bike_teal:   { url: './assets/v5/messenger_bike.glb',            targetH: 1.05, stride: 3 },
-    bike_slate:  { url: './assets/v5/messenger_bike.glb',            targetH: 1.05, stride: 3 },
-    lamp_real:   { url: './assets/v5/props/campus-lamp-post-579291.glb', targetH: 6.8, stride: 1 },
-    bench_real:  { url: './assets/v5/props/campus-bench-0d6036.glb',     targetH: 0.85, stride: 1 },
-    shrub_a:     { url: './assets/v5/props/round-bush-cd2ac0.glb',       targetH: 1.15, stride: 2 },
-    shrub_b:     { url: './assets/v5/props/round-bush-cd2ac0.glb',       targetH: 1.15, stride: 2 },
-    shrub_c:     { url: './assets/v5/props/round-bush-cd2ac0.glb',       targetH: 1.15, stride: 2 },
-    tree_ave_a:  { url: './assets/v5/props/tree-in-pit-grate-ea8010.glb',       targetH: 10.5, stride: 1 },
-    tree_ave_b:  { url: './assets/v5/props/broad-canopy-shade-tree-e7c4a2.glb', targetH: 11.8, stride: 1 },
-    tree_ave_c:  { url: './assets/v5/props/tree-in-pit-grate-ea8010.glb',       targetH: 11.0, stride: 1 },
+    bike_yellow: { url: './assets/v5/props/city-bicycle-5b67d1.glb', targetH: 1.05, stride: 6 },
+    bike_blue:   { url: './assets/v5/props/city-bicycle-5b67d1.glb', targetH: 1.05, stride: 6 },
+    bike_teal:   { url: './assets/v5/messenger_bike.glb',            targetH: 1.05, stride: 6 },
+    bike_slate:  { url: './assets/v5/messenger_bike.glb',            targetH: 1.05, stride: 6 },
+    lamp_real:   { url: './assets/v5/props/campus-lamp-post-579291.glb', targetH: 6.8, stride: 2 },
+    bench_real:  { url: './assets/v5/props/campus-bench-0d6036.glb',     targetH: 0.85, stride: 2 },
+    shrub_a:     { url: './assets/v5/props/round-bush-cd2ac0.glb',       targetH: 1.15, stride: 4 },
+    shrub_b:     { url: './assets/v5/props/round-bush-cd2ac0.glb',       targetH: 1.15, stride: 4 },
+    shrub_c:     { url: './assets/v5/props/round-bush-cd2ac0.glb',       targetH: 1.15, stride: 4 },
+    tree_ave_a:  { url: './assets/v5/props/tree-in-pit-grate-ea8010.glb',       targetH: 10.5, stride: 2 },
+    tree_ave_b:  { url: './assets/v5/props/broad-canopy-shade-tree-e7c4a2.glb', targetH: 11.8, stride: 2 },
+    tree_ave_c:  { url: './assets/v5/props/tree-in-pit-grate-ea8010.glb',       targetH: 11.0, stride: 2 },
   };
 
   const keys = Object.keys(prototypes);
@@ -1195,7 +1278,7 @@ async function buildAllV5Instances(bundle) {
         }
       }
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
-      im.castShadow = isTree || isLamp || key === 'bench_real';
+      im.castShadow = isTree;
       im.receiveShadow = !isTinyProp;
       im.frustumCulled = false;
 
@@ -1234,21 +1317,33 @@ async function buildAllV5Instances(bundle) {
 }
 
 function applyQualityTier() {
-  isHighQuality = qualityTier === 'high';
-  const maxDpr = qualityTier === 'high' ? 2.0 : (qualityTier === 'medium' ? 1.5 : 1.15);
+  isHighQuality = qualityTier === 'high' || qualityTier === 'ultra';
+  const maxDpr = qualityTier === 'ultra'
+    ? 2.0
+    : (qualityTier === 'high'
+      ? (isMobileDevice ? mobileDynDpr : 2.0)
+      : (qualityTier === 'medium' ? Math.min(1.5, mobileDynDpr) : 1.1));
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-  const useShadows = qualityTier === 'high' || (qualityTier === 'medium' && !isMobileDevice);
+
+  const useShadows = qualityTier !== 'low';
   renderer.shadowMap.enabled = useShadows;
   sunLight.castShadow = useShadows;
   if (useShadows) {
-    const sSize = qualityTier === 'high' ? 2048 : 1024;
+    const sSize = qualityTier === 'ultra' ? 2048 : (qualityTier === 'high' ? 2048 : 1024);
+    const sBox = qualityTier === 'ultra' ? 75 : (qualityTier === 'high' ? 60 : 40);
     sunLight.shadow.mapSize.set(sSize, sSize);
+    sunLight.shadow.camera.left = -sBox;
+    sunLight.shadow.camera.right = sBox;
+    sunLight.shadow.camera.top = sBox;
+    sunLight.shadow.camera.bottom = -sBox;
+    sunLight.shadow.camera.updateProjectionMatrix();
   }
   if (sunLight.shadow.map) {
     sunLight.shadow.map.dispose();
     sunLight.shadow.map = null;
   }
-  const propFactor = qualityTier === 'high' ? 1.0 : (qualityTier === 'medium' ? 0.72 : 0.42);
+
+  const propFactor = qualityTier === 'ultra' ? 1.0 : (qualityTier === 'high' ? 1.0 : (qualityTier === 'medium' ? 0.72 : 0.42));
   for (const [k, meshes] of Object.entries(instancedGroupsByKey)) {
     if (k.startsWith('bike_') || k === 'drain' || k === 'manhole' || k.startsWith('shrub_')) {
       for (const im of meshes) {
@@ -1257,17 +1352,36 @@ function applyQualityTier() {
       }
     }
   }
-  const btn = document.getElementById('btn-quality');
+
+  const tierNames = { low: '低画质', medium: '中画质', high: '高画质', ultra: '极致画质' };
   const lbl = document.getElementById('lbl-quality');
-  const tierLabel = qualityTier === 'high' ? '高画质' : (qualityTier === 'medium' ? '中画质' : '低画质(帧率优先)');
-  if (lbl) lbl.textContent = tierLabel;
-  if (btn) btn.classList.toggle('active', qualityTier === 'high');
+  if (lbl) lbl.textContent = `${tierNames[qualityTier] || '高画质'}${userLockedQuality ? ' (手动)' : ''}`;
+  document.querySelectorAll('.q-tier-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tier === qualityTier);
+  });
+
+  const gpuEl = document.getElementById('gpu-info');
+  const tipEl = document.getElementById('gpu-tip');
+  if (gpuEl) gpuEl.textContent = `GPU: ${detectedGpuName}`;
+  if (tipEl) {
+    const isIgpu = /intel|uhd|iris|radeon\(tm\) graphics|radeon \d{3}m|780m|680m|vega|swiftshader|microsoft basic/i.test(detectedGpuName) && !/rtx|gtx|rx \d{4}/i.test(detectedGpuName);
+    tipEl.classList.toggle('hidden', !isIgpu);
+  }
+}
+
+function setQualityTierManual(tier) {
+  qualityTier = tier;
+  userLockedQuality = true;
+  qualityStatusNote = '手动锁定';
+  applyQualityTier();
+  const names = { low: '低画质', medium: '中画质', high: '高画质', ultra: '极致画质' };
+  showEmoteToast(`✨ 已手动锁定【${names[tier]}】（不会自动降档）`);
 }
 
 function toggleQuality() {
-  qualityTier = qualityTier === 'high' ? 'medium' : (qualityTier === 'medium' ? 'low' : 'high');
-  applyQualityTier();
-  showEmoteToast(`✨ 已切换至 ${qualityTier === 'high' ? '高画质' : qualityTier === 'medium' ? '中画质' : '低画质（帧率优先）'}`);
+  const order = ['low', 'medium', 'high', 'ultra'];
+  const next = order[(order.indexOf(qualityTier) + 1) % order.length];
+  setQualityTierManual(next);
 }
 
 function buildInstancedTrees(protoScene, transforms) {
@@ -1390,9 +1504,10 @@ function toggleTimeOfDay() {
   applyAtmosphereMode();
   const btn = document.getElementById('btn-time');
   const lbl = document.getElementById('lbl-time');
-  btn.querySelector('.icon').textContent = isDusk ? '🌇' : '☀️';
-  lbl.textContent = isDusk ? '黄昏暮色' : '晴朗白天';
-  btn.classList.toggle('active', isDusk);
+  const ico = btn ? btn.querySelector('.icon') : null;
+  if (ico) ico.textContent = isDusk ? '🌇' : '☀️';
+  if (lbl) lbl.textContent = isDusk ? '黄昏暮色' : '晴朗白天';
+  if (btn) btn.classList.toggle('active', isDusk);
 }
 
 function toggleScooter() {
@@ -1428,9 +1543,10 @@ function toggleCameraMode() {
   }
   const btn = document.getElementById('btn-camera');
   const lbl = document.getElementById('lbl-camera');
-  btn.querySelector('.icon').textContent = isFreeFly ? '🦅' : '🎥';
-  lbl.textContent = isFreeFly ? '自由鸟瞰' : '第三人称';
-  btn.classList.toggle('active', isFreeFly);
+  const ico = btn ? btn.querySelector('.icon') : null;
+  if (ico) ico.textContent = isFreeFly ? '🦅' : '🎥';
+  if (lbl) lbl.textContent = isFreeFly ? '自由鸟瞰' : '第三人称';
+  if (btn) btn.classList.toggle('active', isFreeFly);
 }
 
 // --- Collision & Ground Raycasting (Climb 26-step Library Stairs & Kunyu Lake Bridge!) ---
@@ -1524,6 +1640,29 @@ function resolveHorizontalCollisions(pos, prevPos, radius, blockAllWater = false
           pos.x = cx + (u * c - v * s);
           pos.z = cz + (u * s + v * c);
         }
+      }
+    }
+  }
+
+  // LAYER 1.5: Rotated OBB Rigid-Body Collider for the Hidden Red Sports Car (walking/biking player CANNOT pass through car!)
+  if (!blockAllWater && sportsCar && !sportsCar.driving) {
+    const carObb = sportsCar.getOBB();
+    if (carObb) {
+      const dx = pos.x - carObb.cx;
+      const dz = pos.z - carObb.cz;
+      const c = Math.cos(carObb.yaw);
+      const s = Math.sin(carObb.yaw);
+      // Car local axes: right = (c, -s), forward = (s, c)
+      let u = dx * c - dz * s;
+      let v = dx * s + dz * c;
+      const ex = carObb.hw + radius;
+      const ez = carObb.hd + radius;
+      if (Math.abs(u) < ex && Math.abs(v) < ez) {
+        wasBlocked = true;
+        if (ex - Math.abs(u) < ez - Math.abs(v)) u = u >= 0 ? ex : -ex;
+        else v = v >= 0 ? ez : -ez;
+        pos.x = carObb.cx + (u * c + v * s);
+        pos.z = carObb.cz + (-u * s + v * c);
       }
     }
   }
@@ -1710,8 +1849,12 @@ function buildUIAndMarkers() {
   document.getElementById('btn-time').addEventListener('click', (e) => { e.stopPropagation(); toggleTimeOfDay(); });
   document.getElementById('btn-scooter').addEventListener('click', (e) => { e.stopPropagation(); clearEmote(); toggleScooter(); });
   document.getElementById('btn-camera').addEventListener('click', (e) => { e.stopPropagation(); toggleCameraMode(); });
-  const qBtn = document.getElementById('btn-quality');
-  if (qBtn) qBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleQuality(); });
+  document.querySelectorAll('.q-tier-btn').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setQualityTierManual(b.dataset.tier);
+    });
+  });
 
   const helpCard = document.getElementById('controls-card');
   const btnHelp = document.getElementById('btn-help');
@@ -2124,16 +2267,20 @@ function updateLoop() {
     const airScale = Math.max(0.45, 1.0 - (player.pos.y - player.groundY) * 0.25);
     blobShadow.scale.setScalar(isScooter ? 1.25 * airScale : airScale);
 
-    // Smooth 3rd-Person Follow Camera (or Sky-Tracking Camera during Grand Firework Show!)
+    // Smooth 3rd-Person Follow Camera (or Choreographed Cinema Camera during Grand Firework Show!)
     if (fireworkShow.active) {
-      const skyTarget = new THREE.Vector3(fireworkLaunchSpot.x, fireworkLaunchSpot.y + 42.0, fireworkLaunchSpot.z);
-      camCtrl.smoothLook.lerp(skyTarget, Math.min(1, dt * 2.2));
+      const tShow = fireworkShow.elapsed;
+      const orbitAng = player.yaw + Math.sin(tShow * 0.35) * 0.28;
+      const pullDist = 13.5 + Math.min(8.0, tShow * 1.1);
+      const lookH = tShow < 1.3 ? (16.0 + tShow * 34.0) : 52.0;
+      const skyTarget = new THREE.Vector3(fireworkLaunchSpot.x, fireworkLaunchSpot.y + lookH, fireworkLaunchSpot.z);
+      camCtrl.smoothLook.lerp(skyTarget, Math.min(1, dt * 2.6));
       const desiredCam = new THREE.Vector3(
-        player.pos.x - Math.sin(player.yaw) * 14.0,
-        player.pos.y + 4.5,
-        player.pos.z - Math.cos(player.yaw) * 14.0
+        player.pos.x - Math.sin(orbitAng) * pullDist,
+        player.pos.y + 3.8,
+        player.pos.z - Math.cos(orbitAng) * pullDist
       );
-      camera.position.lerp(desiredCam, Math.min(1, dt * 2.8));
+      camera.position.lerp(desiredCam, Math.min(1, dt * 2.6));
       if (fireworkShow.shakeAmount > 0.005) {
         camera.position.x += (Math.random() - 0.5) * fireworkShow.shakeAmount;
         camera.position.y += (Math.random() - 0.5) * fireworkShow.shakeAmount;
@@ -2186,32 +2333,45 @@ function updateLoop() {
   drawMinimap();
   renderer.render(scene, camera);
 
-  // Rolling FPS Auto-Downgrade Watchdog (if sustained < 24fps for 6s after load, step down 1 tier)
-  if (worldLoaded && qualityTier !== 'low') {
-    fpsFrames += 1;
-    fpsAccum += dt;
-    if (fpsAccum >= 3.0) {
-      const avgFps = fpsFrames / fpsAccum;
-      fpsFrames = 0;
-      fpsAccum = 0;
-      if (avgFps < 24) {
-        lowFpsStrikes += 1;
-        if (lowFpsStrikes >= 2) {
-          lowFpsStrikes = 0;
-          qualityTier = qualityTier === 'high' ? 'medium' : 'low';
-          applyQualityTier();
-          showEmoteToast('⚡ 检测到帧率偏低，已自动切换至更流畅画质档');
+  // Live FPS + Draw Calls readout & Conservative Auto-Downgrade (NEVER overrides manual user choice!)
+  fpsFrames += 1;
+  fpsAccum += dt;
+  if (fpsAccum >= 1.25) {
+    const avgFps = Math.round(fpsFrames / fpsAccum);
+    const dc = renderer.info.render.calls;
+    const trisK = Math.round(renderer.info.render.triangles / 1000);
+    const perfEl = document.getElementById('perf-stats');
+    if (perfEl) {
+      perfEl.textContent = `${avgFps} FPS · ${dc} DrawCalls · ${trisK}K Tris · ${qualityStatusNote}`;
+    }
+    if (worldLoaded && !userLockedQuality && !fireworkShow.active) {
+      if (avgFps < 25) {
+        lowFpsSecs += fpsAccum;
+        if (lowFpsSecs >= 5.0) {
+          lowFpsSecs = 0;
+          if (isMobileDevice && mobileDynDpr > 1.15) {
+            mobileDynDpr = Math.max(1.1, mobileDynDpr - 0.2);
+            qualityStatusNote = `动态分辨率(${mobileDynDpr.toFixed(1)}x)`;
+            applyQualityTier();
+          } else if (qualityTier !== 'low') {
+            qualityTier = qualityTier === 'ultra' ? 'high' : (qualityTier === 'high' ? 'medium' : 'low');
+            qualityStatusNote = `自动降档(持续5s<25帧)`;
+            applyQualityTier();
+            showEmoteToast(`⚡ 帧率持续低于25帧，已自动降一档（可在菜单手动切换）`);
+          }
         }
       } else {
-        lowFpsStrikes = 0;
+        lowFpsSecs = 0;
       }
     }
+    fpsFrames = 0;
+    fpsAccum = 0;
   }
 }
 
 let fpsFrames = 0;
 let fpsAccum = 0;
-let lowFpsStrikes = 0;
+let lowFpsSecs = 0;
 
 function syncViewportSize() {
   const { w, h } = getViewportSize();

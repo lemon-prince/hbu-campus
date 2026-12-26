@@ -5,16 +5,31 @@ import { soundFX } from './fireworks.js';
 // 河北大学七一路校区 — 藏宝图烟花任务状态机 + 保安/学姐动画 NPC + 6 碎片收集
 // ============================================================================
 
-const STORAGE_KEY = 'hbu_firework_quest_v1';
+const SESSION_STORAGE_KEY = 'hbu_firework_quest_session_v2';
+const LEGACY_LOCAL_KEY = 'hbu_firework_quest_v1';
 
-export const SHARD_SPOTS = [
-  { id: 's1', name: '校门花坛',   x: -286, z: 484 },
-  { id: 's2', name: '图书馆台阶', x: -243, z: 12 },
-  { id: 's3', name: 'D1学院楼前', x: -188, z: 98 },
-  { id: 's4', name: '体育馆旁',   x: -318, z: -386 },
-  { id: 's5', name: '坤舆湖边',   x: 306,  z: -174 },
-  { id: 's6', name: '食堂门口',   x: 16,   z: 14 },
+// 9 verified walkable ground spots -> each new login/replay semi-randomly draws 6 (keeping core landmarks!)
+export const ALL_SHARD_CANDIDATES = [
+  { id: 's1', name: '校门花坛',     x: -286, z: 484 },
+  { id: 's2', name: '图书馆台阶',   x: -243, z: 12 },
+  { id: 's3', name: 'D1学院楼前',   x: -188, z: 98 },
+  { id: 's4', name: '体育馆旁',     x: -318, z: -386 },
+  { id: 's5', name: '坤舆湖边',     x: 306,  z: -174 },
+  { id: 's6', name: '食堂门口',     x: 16,   z: 14 },
+  { id: 's7', name: '游泳馆广场',   x: -308, z: -268 },
+  { id: 's8', name: '科研楼林荫道', x: -176, z: -116 },
+  { id: 's9', name: '坤舆湖东岸',   x: 364,  z: -184 },
 ];
+
+function pickSixShards() {
+  const must = [ALL_SHARD_CANDIDATES[0], ALL_SHARD_CANDIDATES[4]];
+  const pool = ALL_SHARD_CANDIDATES.filter((s) => s.id !== 's1' && s.id !== 's5');
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return [...must, ...pool.slice(0, 4)].map((s) => s.id);
+}
 
 export const NPC_SPOTS = {
   guard:  { id: 'guard',  name: '校门保安',   avatar: '👮', x: -292, z: 506, baseYaw: 0.0 },
@@ -63,15 +78,21 @@ export class CampusQuestSystem {
   _defaultState() {
     return {
       stage: 'unstarted', // 'unstarted' | 'collecting' | 'ready_craft' | 'ready_launch' | 'completed'
+      activeIds: pickSixShards(),
       collected: [],
       launchedCount: 0,
     };
   }
 
   _loadState() {
+    // Clear legacy permanent localStorage save so every fresh login/visit can replay the treasure hunt!
+    try { localStorage.removeItem(LEGACY_LOCAL_KEY); } catch {}
     try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      const raw = JSON.parse(sessionStorage.getItem(SESSION_STORAGE_KEY) || 'null');
       if (raw && typeof raw.stage === 'string' && Array.isArray(raw.collected)) {
+        if (!Array.isArray(raw.activeIds) || raw.activeIds.length !== 6) {
+          raw.activeIds = pickSixShards();
+        }
         return raw;
       }
     } catch {}
@@ -79,7 +100,12 @@ export class CampusQuestSystem {
   }
 
   _saveState() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state)); } catch {}
+    try { sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.state)); } catch {}
+  }
+
+  _getActiveSpots() {
+    const ids = this.state.activeIds || [];
+    return ALL_SHARD_CANDIDATES.filter((s) => ids.includes(s.id));
   }
 
   resetQuest() {
@@ -231,7 +257,7 @@ export class CampusQuestSystem {
       depthWrite: false,
     });
 
-    for (const sp of SHARD_SPOTS) {
+    for (const sp of ALL_SHARD_CANDIDATES) {
       const gy = this.sampleGround(sp.x, sp.z, 2.5);
       const root = new THREE.Group();
       root.position.set(sp.x, gy + 1.15, sp.z);
@@ -257,8 +283,9 @@ export class CampusQuestSystem {
 
   _syncShardVisibility() {
     const show = this.state.stage === 'collecting';
+    const activeSet = new Set(this.state.activeIds || []);
     for (const sh of this.shards) {
-      sh.root.visible = show && !this.state.collected.includes(sh.spec.id);
+      sh.root.visible = show && activeSet.has(sh.spec.id) && !this.state.collected.includes(sh.spec.id);
     }
   }
 
@@ -323,7 +350,7 @@ export class CampusQuestSystem {
         });
         addChoice('等会儿再说', false, () => this.closeDialogue());
       } else if (this.state.stage === 'collecting') {
-        const rem = SHARD_SPOTS.filter((s) => !this.state.collected.includes(s.id));
+        const rem = this._getActiveSpots().filter((s) => !this.state.collected.includes(s.id));
         const guardPos = NPC_SPOTS.guard;
         let nearest = rem[0];
         let bestD = Infinity;
@@ -338,8 +365,21 @@ export class CampusQuestSystem {
         this.dlgText.textContent = '6 片全都集齐啦！快去新区图书馆台阶前找学姐，她帮你合成大烟花！';
         addChoice('好嘞，这就去', true, () => this.closeDialogue());
       } else {
-        this.dlgText.textContent = '祝你在河北大学玩得开心，跨年快乐！记得去湖边或南门广场多放几次烟花呀。';
-        addChoice('谢谢保安叔叔', true, () => this.closeDialogue());
+        this.dlgText.textContent = '跨年快乐！风又吹散了一批新烟花碎片，想不想再玩一轮新的藏宝图寻宝？';
+        addChoice('再玩一轮藏宝图', true, () => {
+          this.state = {
+            stage: 'collecting',
+            activeIds: pickSixShards(),
+            collected: [],
+            launchedCount: this.state.launchedCount || 0,
+          };
+          this._saveState();
+          this._syncShardVisibility();
+          this._updateQuestHUD();
+          this.closeDialogue();
+          this.showToast('🗺️ 新一轮藏宝图已开启！地图刷新了 6 处新问号');
+        });
+        addChoice('先放烟花逛逛', false, () => this.closeDialogue());
       }
     } else if (npcKey === 'senior') {
       if (this.state.stage === 'ready_craft') {
@@ -494,7 +534,7 @@ export class CampusQuestSystem {
           this.state.collected.push(sh.spec.id);
           soundFX.playPickupChime();
           this._spawnFlyStar();
-          if (this.state.collected.length >= SHARD_SPOTS.length) {
+          if (this.state.collected.length >= 6) {
             this.state.stage = 'ready_craft';
             this.showToast('✨ 6/6 碎片全部集齐！快去图书馆找学姐合成大烟花！');
           } else {
@@ -526,7 +566,7 @@ export class CampusQuestSystem {
       ctx.font = `bold ${fontSz}px sans-serif`;
       ctx.fillText('!', gx, gy + 0.5);
     } else if (this.state.stage === 'collecting') {
-      for (const sp of SHARD_SPOTS) {
+      for (const sp of this._getActiveSpots()) {
         if (this.state.collected.includes(sp.id)) continue;
         const sx = toX(sp.x);
         const sy = toY(sp.z);
